@@ -9,12 +9,7 @@ from anthropic.types import TextBlock, ToolUseBlock
 from services.llm.config import LLMSettings
 from services.llm.services.guardrails import Deadline
 from services.llm.services.llm_gateway import LLMCallError, LLMGateway, LLMReply
-from services.llm.services.tools import (
-    SYSTEM_PROMPT,
-    TOOL_DEFINITIONS,
-    ToolRunner,
-    quote_submission,
-)
+from services.llm.services.tools import SYSTEM_PROMPT, TOOL_DEFINITIONS, ToolRunner
 
 logger = structlog.get_logger()
 
@@ -48,7 +43,7 @@ class AnthropicProvider:
             f"Extracted entities:\n{json.dumps(entity_summary, indent=2)}"
         )
         if full_text:
-            user_message += f"\n\n{quote_submission(full_text)}"
+            user_message += f"\n\nRaw submission text (first 2000 chars):\n{full_text[:2000]}"
 
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_message}]
 

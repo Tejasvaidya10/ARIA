@@ -10,8 +10,9 @@ _TIER = r"[\"'*]*(low|moderate|medium|high|critical)[\"'*]*"
 # Statements that give the submission as a whole a tier, not one risk factor.
 _TIER_CLAIMS = [
     re.compile(
-        rf"risk (?:tier|level|rating|category)(?: classification)?\W{{0,6}}"
-        rf"(?:is|of|as|at)?\W{{0,4}}{_TIER}\b",
+        rf"risk (?:tier|level|rating|category)(?: classification)?"
+        rf"(?: (?:for|of) (?:this|the) (?:\w+ ){{0,3}}\w+)?\W{{0,6}}"
+        rf"(?:(?:is|remains|of|as|at)(?: still)?)?\W{{0,4}}{_TIER}\b",
         re.I,
     ),
     re.compile(
