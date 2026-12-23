@@ -31,6 +31,10 @@ dependencies = [
     "prometheus-fastapi-instrumentator==7.0.2",
     "httpx==0.28.1",
     "numpy==2.4.3",
+    "opentelemetry-sdk==1.46.2",
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",
+    "opentelemetry-instrumentation-fastapi==0.67b2",
+    "opentelemetry-instrumentation-httpx==0.67b2",
 ]
 
 [project.optional-dependencies]
@@ -52,6 +56,7 @@ rag = [
 ]
 llm = [
     "anthropic==0.52.0",
+    "tenacity==8.2.3",
 ]
 # All services combined
 all = [

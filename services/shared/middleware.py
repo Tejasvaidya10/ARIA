@@ -7,6 +7,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
+from services.shared.telemetry import current_trace_id
+
 request_id_var: ContextVar[str] = ContextVar("request_id", default="")
 
 
@@ -23,6 +25,8 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
 
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=req_id)
+        if trace_id := current_trace_id():
+            structlog.contextvars.bind_contextvars(trace_id=trace_id)
 
         logger = structlog.get_logger()
         start = time.perf_counter()
