@@ -14,19 +14,19 @@
     "peak_est_cost_usd": 0.008883287894308626
   },
   "llm_slow": {
-    "requests": 90,
+    "requests": 92,
     "valid": 1.0,
     "degraded": 1.0,
     "unflagged_incomplete": 0.0,
-    "p50_s": 0.03,
-    "p95_s": 29.52,
+    "p50_s": 44.51,
+    "p95_s": 44.54,
     "alerts_fired_after_s": {
-      "SynthesisDegraded": 83.6,
-      "SynthesisLatencyHigh": 83.6
+      "SynthesisLatencyHigh": 92.9,
+      "SynthesisDegraded": 92.9
     },
-    "recovered_after_s": 30.4,
+    "recovered_after_s": 14.8,
     "breaker_opened": true,
-    "peak_est_cost_usd": 0.013050000000000006
+    "peak_est_cost_usd": 0.013050000000000004
   },
   "retriever_killed": {
     "requests": 92,

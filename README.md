@@ -1,6 +1,8 @@
 # ARIA -- Automated Risk Intelligence Assistant
 
-ARIA is a production-shaped GenAI pipeline for insurance underwriting: PDF in, explainable risk assessment out. Four FastAPI microservices — custom spaCy NER, XGBoost with SHAP, FAISS retrieval, and Claude tool-use orchestration — wired together with Docker Compose, a React frontend on Vercel, and 81 tests.
+Underwriters read long submissions, look for similar past claims, then write up a decision. ARIA drafts that first pass: PDF in, explainable risk assessment out. Four FastAPI services extract entities, score the risk with XGBoost and SHAP, retrieve similar cases from FAISS, and have an LLM write the narrative.
+
+It runs the way a production system should: every request is traced, SLOs have alerts, and it keeps giving useful answers when the LLM goes down. Everything runs locally for $0 with Ollama, or on Claude with one setting.
 
 **Live demo (demo mode):** [aria-pi-blond.vercel.app](https://aria-pi-blond.vercel.app)
 
@@ -8,12 +10,13 @@ ARIA is a production-shaped GenAI pipeline for insurance underwriting: PDF in, e
 
 ## Highlights
 
-- **End-to-end GenAI pipeline**: PDF → custom spaCy NER → XGBoost + SHAP → FAISS RAG → Claude tool-use synthesis
-- **Tool-use orchestration** — the Claude service calls prediction and RAG as tools rather than hardcoded HTTP chains
-- **Provider protocol** — LLM layer swaps between Claude (prod) and Ollama (local) via env var, single interface
-- **Custom-trained spaCy NER** with 12 domain entity types (PERIL, COVERAGE_TYPE, POLICY_NUMBER, etc.)
-- **100% adjacent-tier accuracy** and **100% SHAP grounding** (zero hallucinated features) on a 20-case stratified evaluation
-- **81 tests**, `ruff` + `mypy --strict`, pre-commit hooks, deployed frontend on Vercel
+- **Survives LLM outages**: time budgets, retries, a circuit breaker and a template fallback. See [failure tests](#failure-tests) for before and after
+- **Never invents a score**: if the risk model is unavailable, the API returns an error instead of a default
+- **Traced end to end**: OpenTelemetry spans across all four services, including every LLM and tool call, with no applicant data in them
+- **SLOs and alerts**: latency, errors, degraded answers and estimated cost, each with a [runbook](docs/runbook.md) entry
+- **Live narrative evals**: 24 cases check that what the model writes matches the score and cites only real cases and amounts
+- **Swappable LLM**: Claude with tool-use, or Ollama, behind one interface
+- **Infrastructure as code**: API Gateway, Lambda, S3 and IAM in Terraform, applied to LocalStack in CI
 
 ---
 
@@ -39,11 +42,12 @@ ARIA is a production-shaped GenAI pipeline for insurance underwriting: PDF in, e
 ## Table of Contents
 
 - [Architecture](#architecture)
+- [Quick Start](#quick-start)
+- [Failure Tests](#failure-tests)
 - [Pipeline Stages](#pipeline-stages)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Running the Backend](#running-the-backend)
+- [Local Development](#local-development)
 - [Running the Frontend](#running-the-frontend)
 - [Training the Model](#training-the-model)
 - [Evaluation Framework](#evaluation-framework)
@@ -51,6 +55,7 @@ ARIA is a production-shaped GenAI pipeline for insurance underwriting: PDF in, e
 - [Data Sources](#data-sources)
 - [Configuration](#configuration)
 - [Testing](#testing)
+- [Limitations](#limitations)
 - [License](#license)
 
 ---
@@ -89,10 +94,73 @@ Four FastAPI microservices orchestrated by Docker Compose:
 
 | Service    | Port | Purpose                                  | Stack                          |
 |------------|------|------------------------------------------|--------------------------------|
-| ingestion  | 8000 | PDF text extraction and entity recognition | PySpark, spaCy (custom NER)    |
+| ingestion  | 8000 | PDF text extraction and entity recognition | PySpark, spaCy (rule-based NER)    |
 | prediction | 8001 | Risk tier classification and explainability | XGBoost, SHAP (28 features)    |
 | rag        | 8002 | Similar case retrieval                   | FAISS IndexFlatIP, all-MiniLM-L6-v2 |
 | llm        | 8003 | Orchestration and narrative generation   | Claude (tool-use) / Ollama     |
+
+---
+
+How requests flow, what each failure does and where telemetry goes: [docs/architecture.md](docs/architecture.md).
+
+---
+
+## Quick Start
+
+You need Docker with about 6 GB of memory, and [Ollama](https://ollama.com/download).
+
+```bash
+ollama pull llama3.2:3b
+```
+
+```bash
+git clone https://github.com/Tejasvaidya10/ARIA.git && cd ARIA && cp .env.example .env
+```
+
+```bash
+docker compose up -d --build
+```
+
+The first build downloads about 2 GB of Python packages. Once `docker compose ps` shows the services as healthy, send the sample PDF through:
+
+```bash
+scripts/demo.sh
+```
+
+| What | Where |
+|---|---|
+| Dashboard | http://localhost:3000/d/aria-pipeline |
+| Traces | http://localhost:16686 |
+| Alerts | http://localhost:9090/alerts |
+
+A fresh clone has no historical cases, because the index is built from data that isn't in the repo. Answers work but list no similar cases. To index the SEC filings that are included, follow [FAISS index](#faiss-index).
+
+---
+
+## Failure Tests
+
+`make drill` breaks one part at a time for 90 seconds at one request per second. The table compares the code before the guardrails (commit `239de68`) with the code after. A valid answer is a 200 with a score and a complete narrative.
+
+| Fault | Valid before | Valid after | p95 before | p95 after | First alert before | First alert after |
+|---|---|---|---|---|---|---|
+| LLM down | 0% | **100%**, marked degraded | 1.8 s | 0.4 s | 59 s | 44 s |
+| LLM slow | 0% | **100%**, marked degraded | 30.7 s | 44.5 s | 68 s | 93 s |
+| Malformed LLM output | 1% | **100%**, marked degraded | 2.1 s | 2.1 s | 52 s | 53 s |
+| Retriever killed | 100%, but no cases and no warning | **100%**, marked degraded | 6.9 s | 3.1 s | none | 52 s |
+| Risk model errors | 100%, but 96% with a made-up score | 1%, the rest a clear 503 | 5.9 s | 0.6 s | none | 53 s |
+| Token use spikes | 100% | 100% | 2.5 s | 2.4 s | none | 53 s (cost) |
+
+The risk model row is deliberate: an error is safer than a score nobody computed. After each repair, complete answers came back within 6 seconds, except for the slow LLM (15 s) and the retriever (43 s, most of it loading its embedding model).
+
+A hanging LLM is still the worst case. Local models need a long time budget (45 seconds, up from 30), so requests wait it out until the circuit breaker opens, and the alert comes later than it did on the old code. With a hosted model, lower `LLM_REQUEST_BUDGET`.
+
+The LLM in these tests is a stand-in that answers in 2 seconds, so the numbers show how ARIA handles failure, not how fast a model writes. The alert rules were added in this project, so "before" means the old code watched by the new rules. Raw results are in [reliability/results](reliability/results), and one outage is written up in the [postmortem](docs/postmortem-01.md).
+
+### Normal speed and cost
+
+On `llama3.2:3b` on a fanless Apple M4 with 16 GB, one user, a full answer takes 17 to 24 seconds at the median, depending on how warm the Mac is. The slowest of 7 requests on the current code took 30 seconds. These are small samples, and nearly all of the time is the local model writing.
+
+Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $0.012 per request at Claude Sonnet 4.6 list prices. That is an estimate, not a bill.
 
 ---
 
@@ -102,7 +170,7 @@ Four FastAPI microservices orchestrated by Docker Compose:
 
 - Accepts PDF uploads via multipart form data
 - Extracts text using PyMuPDF (fitz)
-- Runs a custom-trained spaCy NER model to identify entities:
+- Runs spaCy with insurance-specific entity rules to identify:
   - `PERIL` (fire, flood, wind, earthquake, theft)
   - `MONEY` (dollar amounts)
   - `COVERAGE_TYPE` (general liability, umbrella, property)
@@ -116,10 +184,10 @@ Four FastAPI microservices orchestrated by Docker Compose:
 - Runs an XGBoost classifier trained on severity-based risk tiers (LOW / MODERATE / HIGH / CRITICAL)
 - Produces:
   - `risk_tier` -- ordinal classification
-  - `risk_probability` -- calibrated probability
+  - `risk_probability` -- probability of a severe claim
   - `predicted_claim_amount` -- dollar estimate
   - `key_risk_factors` -- top 5 SHAP values with direction (increases/decreases risk)
-- Training and inference use the same `extract_features()` function to prevent skew
+- Training and inference share one `extract_features()` function
 
 ### Stage 3: RAG (FAISS Vector Search)
 
@@ -149,7 +217,7 @@ Four FastAPI microservices orchestrated by Docker Compose:
 ### Backend
 - **Python 3.12** with FastAPI
 - **PySpark** for distributed text processing
-- **spaCy** with custom-trained NER pipeline
+- **spaCy** with insurance entity rules on top of `en_core_web_sm`
 - **XGBoost** for gradient-boosted risk classification
 - **SHAP** for model explainability
 - **FAISS** for approximate nearest-neighbor search
@@ -165,7 +233,9 @@ Four FastAPI microservices orchestrated by Docker Compose:
 
 ### Tooling
 - **Ruff** for Python linting and formatting
-- **pytest** (81 tests) for backend testing
+- **pytest** for backend testing
+- **OpenTelemetry, Jaeger, Prometheus, Grafana** for traces, metrics and alerts
+- **k6** for load, **Terraform** and **LocalStack** for infrastructure
 - **ESLint** for frontend linting
 - **pre-commit hooks** for code quality
 
@@ -200,6 +270,8 @@ ARIA/
 |   |-- download_edgar.py     # Download SEC EDGAR 10-K filings
 |   |-- index_edgar.py        # Chunk + index EDGAR filings into FAISS
 |   |-- eval_pipeline.py      # 20-case stratified evaluation
+|   |-- check.sh              # Lint, types and all tests, side by side
+|   |-- demo.sh               # Send the sample PDF through the running stack
 |
 |-- data/
 |   |-- raw/              # insurance_claims.csv (Kaggle)
@@ -207,6 +279,11 @@ ARIA/
 |   |-- faiss/            # FAISS index files (gitignored)
 |   |-- eval/             # eval_report.json
 |
+|-- monitoring/           # Collector, Prometheus rules, Grafana dashboard
+|-- reliability/          # Fault proxy, k6 load, failure drill, results
+|-- evals/                # Narrative checks on a live local model
+|-- infra/                # Terraform and the intake Lambda, on LocalStack
+|-- docs/                 # Architecture, SLOs, runbook, postmortem
 |-- models/               # Trained XGBoost model artifacts
 |-- notebooks/            # Exploration notebooks
 |-- docker-compose.yml    # Multi-service orchestration
@@ -215,78 +292,32 @@ ARIA/
 
 ---
 
-## Getting Started
+## Local Development
 
-### Prerequisites
-
-- Python 3.12+
-- Node.js 18+
-- Docker and Docker Compose
-- Ollama (for local LLM inference) or an Anthropic API key (for Claude)
-
-### Clone and setup
+For running tests and scripts outside Docker. Needs Python 3.12 and Node 20 or newer.
 
 ```bash
-git clone https://github.com/Tejasvaidya10/ARIA.git
-cd ARIA
-
-# Create and activate virtual environment
-python -m venv .venv
-source .venv/bin/activate
-
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Install frontend dependencies
-cd frontend/app
-npm install
-cd ../..
+python3.12 -m venv .venv && source .venv/bin/activate
 ```
-
-### Environment variables
-
-Create a `.env` file in the project root:
-
-```env
-# LLM provider: "ollama" for local, "anthropic" for production
-LLM_PROVIDER=ollama
-OLLAMA_MODEL=llama3.2
-OLLAMA_BASE_URL=http://localhost:11434
-
-# Only needed if LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=your-key-here
-```
-
----
-
-## Running the Backend
-
-### With Docker (recommended)
 
 ```bash
-# Start all 4 services
-docker compose up --build
-
-# Verify health
-curl http://localhost:8000/health   # ingestion
-curl http://localhost:8001/health   # prediction
-curl http://localhost:8002/health   # rag
-curl http://localhost:8003/health   # llm
+for s in ingestion prediction rag llm; do pip install -r services/$s/requirements.txt; done; pip install pytest pytest-asyncio mypy ruff pre-commit && python -m spacy download en_core_web_sm
 ```
-
-All services include health checks and will show as "healthy" in `docker compose ps`.
-
-### With Ollama (local LLM)
 
 ```bash
-# Install and start Ollama
-ollama serve
-
-# Pull the model
-ollama pull llama3.2
+cd frontend/app && npm install
 ```
 
-The Docker LLM service connects to Ollama via `host.docker.internal:11434`.
+### Settings
+
+`.env.example` lists every setting. The ones that matter most:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `anthropic` uses Claude and needs `LLM_ANTHROPIC_API_KEY` |
+| `LLM_OLLAMA_MODEL` | `llama3.2:3b` | any model you have pulled |
+| `LLM_REQUEST_BUDGET` | `45` | seconds one request may take in total |
+| `LLM_MAX_OUTPUT_TOKENS` | `900` | caps the length and cost of a narrative |
 
 ---
 
@@ -328,7 +359,7 @@ python scripts/train_xgboost.py
 ### FAISS index
 
 ```bash
-# Build index from Kaggle claims
+# Optional, needs the Kaggle file: build index from Kaggle claims
 python scripts/build_case_index.py
 
 # Download and index SEC EDGAR filings
@@ -344,7 +375,17 @@ python scripts/index_edgar.py
 
 ## Evaluation Framework
 
-The evaluation pipeline validates model outputs across 20 stratified cases (5 per severity tier, seed=42).
+### Narratives
+
+`make evals` sends 24 fixed submissions through the live pipeline on Ollama and checks each narrative: it has a recommendation, it states the same tier as the model, and every case number and dollar amount it cites exists in the input, the score or the retrieved cases.
+
+On `llama3.2:3b`, 20 of 24 pass (83%). Every narrative had the right structure and stated the model's tier. The four failures were a miscopied case ID or a dollar amount that isn't in the evidence, which is what the check is for. Full reports are in [evals/reports](evals/reports).
+
+To confirm the evals catch a bad prompt, the same 8 cases were run with [a deliberately weak one](evals/weak_prompt.txt): 0 of 8 passed, against 8 of 8 with the real prompt. CI runs those 8 cases when the LLM service or the evals change, and fails below 60%.
+
+### Risk model
+
+`scripts/eval_pipeline.py` runs 20 stratified claims (5 per severity tier, seed=42) through scoring and retrieval.
 
 ### Run evaluation
 
@@ -371,18 +412,19 @@ python scripts/eval_pipeline.py --include-llm
 | rag_type_match    | Retrieved case contains same incident type keyword             |
 | consistency       | Re-running same case produces identical results                |
 
-### Current results (seed=42, 20 cases)
+### Current results
 
-The evaluation set is intentionally small (5 cases per tier, stratified). Numbers below are directional rather than benchmark-grade; expanding the held-out set is on the roadmap. The more meaningful signal is that the model never misclassifies a case by more than one tier — a LOW is never predicted as HIGH.
+The honest measure of the risk model is the 20% of claims it never saw in training:
 
-| Metric                | Value   |
-|-----------------------|---------|
-| Tier exact match      | 55% (11/20) |
-| Tier adjacent match   | 100% (20/20) |
-| SHAP grounding        | 100% (20/20) |
-| Consistency           | 100% (20/20) |
-| Mean RAG similarity   | 0.88    |
-| Mean processing time  | 22ms    |
+| Metric (200 held-out claims) | Value |
+|---|---|
+| AUC, severe or not | 0.61 |
+| Tier exact match | 31% |
+| Tier within one step | 75% |
+
+That is weak. The features describe a submission's wording more than the accident, and the model fits its training data far better than new claims. Treat its scores as a demonstration of the pipeline, not as underwriting advice.
+
+The 20-case report behind the dashboard shows higher numbers (55% exact, 100% within one step), but 17 of those 20 claims were in the training data.
 
 ---
 
@@ -467,9 +509,13 @@ Run prediction + RAG + narrative generation.
     { "policy_id": "PLY-2023-00847", "similarity_score": 0.92, "summary": "..." }
   ],
   "confidence_score": 0.657,
-  "processing_time_ms": 2603
+  "processing_time_ms": 2603,
+  "degraded": false,
+  "degraded_reasons": []
 }
 ```
+
+`degraded` is true when the narrative or the similar cases are missing, and `degraded_reasons` says which and why. If there is no risk score, the reply is a 503 with no score in it.
 
 ### Internal Services
 
@@ -482,8 +528,8 @@ Run prediction + RAG + narrative generation.
 ## Data Sources
 
 - **Kaggle**: [Auto Insurance Claims Dataset](https://www.kaggle.com/datasets) at `data/raw/insurance_claims.csv`
-- **SEC EDGAR**: 10-K annual filings from 8 major insurers:
-  - AIG, Travelers, Allstate, Progressive, Chubb, MetLife, Hartford, Markel
+- **SEC EDGAR**: 10-K annual filings from 6 major insurers:
+  - AIG, Travelers, Allstate, Progressive, Hartford, Markel
 
 ---
 
@@ -524,8 +570,8 @@ Run prediction + RAG + narrative generation.
 # Activate venv
 source .venv/bin/activate
 
-# Run all 81 tests
-python -m pytest services/ -x -q
+# Lint, types and all tests, side by side
+scripts/check.sh
 
 # Run with verbose output
 python -m pytest services/ -v
@@ -541,15 +587,24 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 
 ---
 
+## Limitations
+
+- Tested on one machine, not with production traffic.
+- The infrastructure was validated on LocalStack, not real AWS. That doesn't prove the IAM permissions or how AWS would behave.
+- Costs are estimates from Claude Sonnet 4.6 list prices. Ollama itself costs nothing.
+- A local 3B model's speed says nothing about how fast hosted Claude would be.
+- The failure tests use a canned LLM reply so there is enough traffic to measure. They show how ARIA handles faults, not model speed.
+- The risk model is weak on claims it hasn't seen (AUC 0.61).
+
+---
+
 ## Status & Roadmap
 
 Actively developed. Next up:
 
-- [ ] Expand evaluation to a larger held-out set with per-tier confusion matrix
+- [ ] Improve the risk model: incident type isn't a feature yet, and typed PDFs rarely fill the injury and incident-detail ones
 - [ ] CD pipeline: build + push service images, deploy to cloud target
 - [ ] Calibrate tier probabilities (currently raw softmax outputs)
-- [ ] Adversarial / edge-case test suite for the LLM narrative layer
-- [ ] Enable the frontend CI job (currently `continue-on-error: true`)
 
 ---
 
