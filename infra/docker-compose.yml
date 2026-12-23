@@ -1,0 +1,30 @@
+name: aria-infra
+
+services:
+  localstack:
+    # The last release that starts without an account. Newer ones need
+    # LOCALSTACK_AUTH_TOKEN, which is passed through when it is set.
+    image: localstack/localstack:4.14.0
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      SERVICES: apigateway,iam,lambda,logs,s3,sts
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+    volumes:
+      # LocalStack runs each Lambda in its own container
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  terraform:
+    image: hashicorp/terraform:1.14
+    profiles: ["tools"]
+    working_dir: /infra/terraform
+    environment:
+      TF_VAR_localstack_endpoint: ${TF_VAR_localstack_endpoint:-http://localstack:4566}
+      TF_IN_AUTOMATION: "1"
+    volumes:
+      - .:/infra

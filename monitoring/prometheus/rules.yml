@@ -61,3 +61,14 @@ groups:
         annotations:
           summary: "Estimated cost per request is ${{ $value | humanize }}"
           runbook: docs/runbook.md#synthesiscostspike
+
+      # The fallback keeps availability green during an LLM outage, so this is
+      # the alert that says one is happening.
+      - alert: SynthesisDegraded
+        expr: aria:degraded_ratio:rate2m > 0.05
+        for: 30s
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of answers are missing the narrative or similar cases"
+          runbook: docs/runbook.md#synthesisdegraded

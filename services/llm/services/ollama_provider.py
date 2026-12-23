@@ -21,6 +21,7 @@ class OllamaProvider:
     def __init__(self, settings: LLMSettings) -> None:
         self.base_url = settings.ollama_base_url.rstrip("/")
         self.model = settings.ollama_model
+        self.temperature = settings.ollama_temperature
         self.max_output_tokens = settings.max_output_tokens
         self.gateway = LLMGateway("ollama", self.model, settings)
 
@@ -56,7 +57,10 @@ class OllamaProvider:
             "prompt": prompt,
             "system": SYSTEM_PROMPT,
             "stream": False,
-            "options": {"num_predict": self.max_output_tokens},
+            "options": {
+                "num_predict": self.max_output_tokens,
+                "temperature": self.temperature,
+            },
         }
         try:
             resp = await http_client.post(
