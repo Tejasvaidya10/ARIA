@@ -178,8 +178,8 @@ def main() -> None:
     stack = Stack(args.label, args.tag, args.port_offset, args.llm_timeout)
     out = RESULTS / f"drill-{args.label}.json"
     results = json.loads(out.read_text()) if out.exists() else {}
-    stack.compose("up", "-d", "--no-build", "--wait", *SERVICES)
     try:
+        stack.compose("up", "-d", "--no-build", "--wait", *SERVICES)
         for name in args.only:
             print(f"{args.label}: {name}", flush=True)
             results[name] = run_fault(stack, name)
