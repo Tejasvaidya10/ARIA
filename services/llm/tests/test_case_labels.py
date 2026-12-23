@@ -48,7 +48,7 @@ def test_a_case_found_twice_keeps_its_label(labels: CaseLabels) -> None:
 async def test_model_sees_labels_and_the_reader_sees_ids(
     downstream: Downstream, settings: LLMSettings
 ) -> None:
-    text = "Moderate risk. Case 1 is close to this submission, and Case 4 is not. " * 2
+    text = "The risk tier is MODERATE. Case 1 is close to this submission, and Case 4 is not. " * 2
     downstream.replies["/api/generate"] = lambda: httpx.Response(200, json={"response": text})
     request = SynthesisRequest(submission_id="s", entity_summary={"PERIL": ["fire"]})
 

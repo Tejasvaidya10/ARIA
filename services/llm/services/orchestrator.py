@@ -10,6 +10,7 @@ from services.llm.services.guardrails import Deadline
 from services.llm.services.llm_gateway import LLMCallError
 from services.llm.services.ollama_provider import OllamaProvider
 from services.llm.services.provider import LLMProvider
+from services.llm.services.score_check import score_problems
 from services.llm.services.tools import ToolRunner
 
 logger = structlog.get_logger()
@@ -34,8 +35,9 @@ async def run_synthesis(
 ) -> SynthesisResult:
     """Produce an analysis within the request budget.
 
-    A missing narrative or missing similar cases degrade the result. A missing
-    risk score fails it with ScoringUnavailableError.
+    A missing narrative or missing similar cases degrade the result, and so
+    does a narrative that doesn't match the score. A missing risk score fails it
+    with ScoringUnavailableError.
     """
     deadline = Deadline(settings.request_budget)
     tools = ToolRunner(http_client, settings, deadline, request.submission_id)
@@ -61,6 +63,12 @@ async def run_synthesis(
     if tools.search is None:
         reasons.append("similar_cases_unavailable")
 
+    if narrative is not None and (problems := score_problems(narrative, prediction.risk_tier)):
+        await logger.awarning(
+            "narrative_rejected", submission_id=request.submission_id, problems=problems
+        )
+        reasons.append("llm_score_mismatch")
+        narrative = None
     if narrative is None:
         narrative = template_narrative(prediction, tools.search)
     if reasons:

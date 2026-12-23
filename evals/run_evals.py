@@ -151,7 +151,7 @@ def main() -> int:
     )
     replay = args.replay_search or not INDEX.exists()
     with services(cases, replay) as transport:
-        logging.getLogger().setLevel(logging.ERROR)
+        logging.getLogger().setLevel(logging.WARNING)
         results = asyncio.run(evaluate(cases, transport, settings, args.parallel))
 
     rate = sum(r["passed"] for r in results) / len(results)
