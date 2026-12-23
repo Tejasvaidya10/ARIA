@@ -1,0 +1,50 @@
+name: Evals
+
+# Runs a real model, so only when something that shapes the narrative changes.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "evals/**"
+      - "models/**"
+      - "services/llm/**"
+      - "services/prediction/**"
+      - "services/rag/**"
+      - ".github/workflows/evals.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  narratives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      ollama:
+        image: ollama/ollama:0.13.5
+        ports:
+          - 11434:11434
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r services/llm/requirements.txt -r services/prediction/requirements.txt
+
+      - name: Pull the model
+        run: |
+          curl -sf localhost:11434/api/pull -d '{"model": "llama3.2:3b", "stream": false}'
+
+      - name: Run 8 cases
+        run: python -m evals.run_evals --cases 8 --parallel 1 --timeout 400 --min-pass 0.6
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: evals/results/latest.json

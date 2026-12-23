@@ -1,4 +1,16 @@
-.PHONY: lint format typecheck test test-service up down clean
+.PHONY: check evals drill infra lint format typecheck test test-service up down clean
+
+check:
+	scripts/check.sh
+
+evals:
+	python -m evals.run_evals
+
+drill:
+	python reliability/drill.py --label on
+
+infra:
+	infra/verify.sh
 
 lint:
 	ruff check . && ruff format --check .

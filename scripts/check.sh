@@ -22,6 +22,7 @@ start mypy "$PY" -m mypy services/
 for svc in ingestion prediction rag llm shared; do
     [ -d "services/$svc/tests" ] && start "$svc" "$PY" -m pytest "services/$svc" -q
 done
+start infra "$PY" -m pytest infra -q
 start integration "$PY" -m pytest tests/integration -q
 
 status=0
