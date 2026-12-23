@@ -64,3 +64,18 @@ async def test_model_sees_labels_and_the_reader_sees_ids(
     case = {"entity_summary": request.entity_summary, "full_text": ""}
     problems = cites_only_known_facts(case, result.model_dump(mode="json"))
     assert problems == ["unknown case label 4"]
+
+
+async def test_model_is_told_when_there_are_no_cases(
+    downstream: Downstream, settings: LLMSettings
+) -> None:
+    downstream.replies["/search"] = lambda: httpx.Response(200, json={"results": []})
+    request = SynthesisRequest(submission_id="s", entity_summary={})
+
+    async with httpx.AsyncClient(transport=downstream) as client:
+        await run_synthesis(OllamaProvider(settings), request, client, settings)
+
+    sent = downstream.bodies[-1]
+    assert "No similar cases were found" in sent["prompt"]
+    # an example label here gets copied into the narrative
+    assert "Case 1" not in sent["prompt"] + sent["system"]

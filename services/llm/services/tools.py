@@ -36,7 +36,7 @@ everything into a professional underwriter narrative.
 
 Guidelines for the narrative:
 - Reference specific risk factors and their SHAP-based explanations
-- Compare against similar historical cases when available, citing them by label (Case 1)
+- Compare against similar historical cases when available, citing them by the label they come with
 - Only use dollar amounts that appear in the data you were given
 - Flag actionable concerns for the underwriting team
 - Use industry terminology (loss ratio, combined ratio, exposure, etc.)
@@ -54,7 +54,7 @@ Always call both tools before writing your assessment."""
 # Closes the prompt for models that don't use tools.
 NARRATIVE_REQUEST = (
     "Based on the above data, write a professional underwriter narrative. "
-    "Reference specific risk factors, compare against similar cases by label (such as Case 1), "
+    "Reference specific risk factors, compare against the similar cases listed above by their labels, "
     "use only dollar amounts that appear above, "
     "and provide a clear recommendation (approve, approve with conditions, or decline)."
 )
@@ -178,6 +178,8 @@ class ToolRunner:
                 }
                 for case in self.search.results
             ]
+            if not self.search.results:
+                for_model["note"] = "No similar cases were found, so don't cite any."
         return for_model
 
     async def run(
