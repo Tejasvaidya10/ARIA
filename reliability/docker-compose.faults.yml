@@ -5,16 +5,20 @@
 services:
   prediction:
     image: aria-prediction:${ARIA_TAG:-latest}
+    ports: !reset []
     environment:
       PREDICTION_RATE_LIMIT: 100000/minute
 
   rag:
     image: aria-rag:${ARIA_TAG:-latest}
+    ports: !reset []
     environment:
       RAG_RATE_LIMIT: 100000/minute
 
   llm:
     image: aria-llm:${ARIA_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:${ARIA_LLM_PORT:-8003}:8003"
     environment:
       LLM_PROVIDER: ollama
       LLM_ANTHROPIC_API_KEY: ""
@@ -32,8 +36,10 @@ services:
   faults:
     image: aria-llm:${ARIA_TAG:-latest}
     command: ["python", "/faults/proxy.py"]
+    environment:
+      LLM_CANNED_SECONDS: ${LLM_CANNED_SECONDS:-0}
     ports:
-      - "127.0.0.1:9900:9900"
+      - "127.0.0.1:${ARIA_FAULTS_PORT:-9900}:9900"
     volumes:
       - ./reliability/faults:/faults:ro
     healthcheck:
@@ -51,3 +57,13 @@ services:
       - ./reliability/results:/results
     environment:
       TARGET: http://llm:8003
+
+  # Ingestion plays no part in these tests, so nothing waits for it.
+  prometheus:
+    ports: !override
+      - "127.0.0.1:${ARIA_PROMETHEUS_PORT:-9090}:9090"
+    depends_on: !reset []
+
+networks:
+  default:
+    name: ${ARIA_NETWORK:-aria}

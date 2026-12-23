@@ -1,0 +1,63 @@
+# Targets and the reasoning behind them are in docs/slo.md.
+groups:
+  - name: aria-slo
+    interval: 15s
+    rules:
+      - record: aria:synthesize_requests:rate2m
+        expr: sum(rate(http_requests_total{job="llm", handler="/synthesize"}[2m]))
+
+      # "or 0 * total" gives a real zero when there have been no failures yet
+      - record: aria:synthesize_error_ratio:rate2m
+        expr: |
+          (
+            sum(rate(http_requests_total{job="llm", handler="/synthesize", status="5xx"}[2m]))
+            or 0 * aria:synthesize_requests:rate2m
+          ) / (aria:synthesize_requests:rate2m > 0)
+
+      - record: aria:synthesize_latency_seconds:p95_2m
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(http_request_duration_seconds_bucket{job="llm", handler="/synthesize"}[2m])
+          ))
+
+      - record: aria:degraded_ratio:rate2m
+        expr: |
+          (
+            sum(rate(aria_synthesis_total{outcome="degraded"}[2m]))
+            or 0 * sum(rate(aria_synthesis_total[2m]))
+          ) / (sum(rate(aria_synthesis_total[2m])) > 0)
+
+      - record: aria:estimated_cost_usd_per_request:rate2m
+        expr: |
+          sum(rate(aria_llm_estimated_cost_usd_total[2m]))
+          / (sum(rate(aria_synthesis_total[2m])) > 0)
+
+  - name: aria-alerts
+    interval: 15s
+    rules:
+      - alert: SynthesisLatencyHigh
+        expr: aria:synthesize_latency_seconds:p95_2m > 25
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: "p95 synthesis latency is {{ $value | humanizeDuration }}, target is 25s"
+          runbook: docs/runbook.md#synthesislatencyhigh
+
+      - alert: SynthesisErrorRateHigh
+        expr: aria:synthesize_error_ratio:rate2m > 0.02
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of synthesis requests are failing"
+          runbook: docs/runbook.md#synthesiserrorratehigh
+
+      - alert: SynthesisCostSpike
+        expr: aria:estimated_cost_usd_per_request:rate2m > 0.04
+        for: 30s
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Estimated cost per request is ${{ $value | humanize }}"
+          runbook: docs/runbook.md#synthesiscostspike

@@ -27,6 +27,17 @@ TARGETS = {
 }
 
 
+# With LLM_CANNED_SECONDS set, a healthy LLM is a fixed reply after that delay
+# instead of Ollama. A laptop model manages about 3 requests a minute, too few
+# to measure rates or alerts with.
+CANNED_SECONDS = float(os.environ.get("LLM_CANNED_SECONDS", "0"))
+CANNED_REPLY = {
+    "response": "## Assessment\n\nCanned narrative used for load tests. " * 10,
+    "prompt_eval_count": 1100,
+    "eval_count": 650,
+}
+
+
 class Fault(BaseModel):
     mode: Mode = "none"
     delay_s: float = 60.0
@@ -72,6 +83,14 @@ class Target:
             return Response(json.dumps(body), 200, media_type="application/json")
         if fault.mode == "slow":
             await asyncio.sleep(fault.delay_s)
+
+        if self.name == "llm" and CANNED_SECONDS:
+            await asyncio.sleep(CANNED_SECONDS)
+            reply = dict(CANNED_REPLY)
+            if fault.mode == "token_spike":
+                reply["prompt_eval_count"] = 1100 * fault.multiplier
+                reply["eval_count"] = 650 * fault.multiplier
+            return Response(json.dumps(reply), 200, media_type="application/json")
 
         # traceparent has to survive the hop or the trace breaks in two
         keep = ("content-type", "traceparent", "tracestate", "x-request-id")

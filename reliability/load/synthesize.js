@@ -1,5 +1,6 @@
 // Fixed, repeatable load against the LLM service.
 //   VUS, DURATION   load shape (default 2 users for 60s)
+//   RATE            requests per second; when set, load no longer waits for replies
 //   TARGET          base URL of the LLM service
 //   OUT             where to write the JSON summary
 import http from "k6/http";
@@ -8,14 +9,15 @@ import { Counter, Rate, Trend } from "k6/metrics";
 
 const target = __ENV.TARGET || "http://llm:8003";
 
+const vus = Number(__ENV.VUS || 2);
+const duration = __ENV.DURATION || "60s";
+const rate = Number(__ENV.RATE || 0);
+
 export const options = {
   scenarios: {
-    steady: {
-      executor: "constant-vus",
-      vus: Number(__ENV.VUS || 2),
-      duration: __ENV.DURATION || "60s",
-      gracefulStop: "130s",
-    },
+    steady: rate
+      ? { executor: "constant-arrival-rate", rate, duration, preAllocatedVUs: 130 * rate, gracefulStop: "130s" }
+      : { executor: "constant-vus", vus, duration, gracefulStop: "130s" },
   },
   summaryTrendStats: ["count", "min", "med", "avg", "p(95)", "p(99)", "max"],
 };
@@ -62,7 +64,15 @@ export default function () {
   check(res, { "valid analysis": () => ok });
   valid.add(ok);
   degraded.add(ok && body.degraded === true);
-  latency.add(res.timings.duration);
+  // An answer that lost its score or its cases but doesn't say so.
+  const unflagged =
+    ok && !body.degraded && (body.key_risk_factors.length === 0 || body.similar_cases.length === 0);
+  latency.add(res.timings.duration, {
+    ok: String(ok),
+    degraded: String(ok && body.degraded === true),
+    unflagged: String(unflagged),
+    status: String(res.status),
+  });
   statuses.add(1, { status: String(res.status) });
 }
 
@@ -72,8 +82,8 @@ export function handleSummary(data) {
   const round = (n) => (n === null || n === undefined ? null : Math.round(n));
   const summary = {
     label: __ENV.LABEL || "run",
-    vus: options.scenarios.steady.vus,
-    duration: options.scenarios.steady.duration,
+    load: rate ? `${rate} requests/s` : `${vus} users`,
+    duration,
     requests: value("aria_latency_ms", "count"),
     valid_rate: value("aria_valid", "rate"),
     degraded_rate: value("aria_degraded", "rate"),
