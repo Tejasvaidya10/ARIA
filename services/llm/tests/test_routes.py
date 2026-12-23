@@ -7,17 +7,22 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from services.llm.api.dependencies import get_provider, get_settings
+from services.llm.api.dependencies import get_http_client, get_provider, get_settings
 from services.llm.app import create_app
 from services.llm.config import LLMSettings
-from services.llm.tests.conftest import FakeLLMProvider
+from services.llm.tests.conftest import Downstream, FakeLLMProvider
 from services.shared.schemas import HallucinationCheck
+
+
+def fake_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=Downstream())
 
 
 @pytest.fixture(scope="module")
 def client():  # type: ignore[no-untyped-def]
     app = create_app()
     app.dependency_overrides[get_provider] = FakeLLMProvider
+    app.dependency_overrides[get_http_client] = fake_http_client
     with TestClient(app) as c:
         yield c
 
@@ -100,6 +105,7 @@ def test_synthesize_hallucination_check_on(monkeypatch: pytest.MonkeyPatch) -> N
 
     app = create_app()
     app.dependency_overrides[get_provider] = FakeLLMProvider
+    app.dependency_overrides[get_http_client] = fake_http_client
     app.dependency_overrides[get_settings] = override_settings
 
     with TestClient(app) as c:
@@ -136,6 +142,7 @@ def test_hallucination_metrics_recorded(monkeypatch: pytest.MonkeyPatch) -> None
         anthropic_api_key="test-key",
     )
     app.dependency_overrides[get_provider] = FakeLLMProvider
+    app.dependency_overrides[get_http_client] = fake_http_client
 
     with TestClient(app) as c:
         c.post(
@@ -156,6 +163,7 @@ def test_synthesize_writes_audit_record(tmp_path: Path) -> None:
 
     app = create_app()
     app.dependency_overrides[get_provider] = FakeLLMProvider
+    app.dependency_overrides[get_http_client] = fake_http_client
     app.dependency_overrides[get_settings] = lambda: LLMSettings(
         audit_log_path=audit_path,
     )

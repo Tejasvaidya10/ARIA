@@ -41,3 +41,5 @@ class SubmissionAnalysis(BaseModel):
     confidence_score: float = Field(ge=0.0, le=1.0)
     processing_time_ms: float
     hallucination_check: HallucinationCheck | None = None
+    degraded: bool = False
+    degraded_reasons: list[str] = []

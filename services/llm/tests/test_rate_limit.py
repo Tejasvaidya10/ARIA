@@ -1,11 +1,12 @@
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from services.llm.api.dependencies import get_provider
+from services.llm.api.dependencies import get_http_client, get_provider
 from services.llm.api.routes import limiter
 from services.llm.app import create_app
 from services.llm.config import configured_rate_limit
-from services.llm.tests.conftest import FakeLLMProvider
+from services.llm.tests.conftest import Downstream, FakeLLMProvider
 
 
 def test_rate_limit_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -15,6 +16,7 @@ def test_rate_limit_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None
 
     app = create_app()
     app.dependency_overrides[get_provider] = FakeLLMProvider
+    app.dependency_overrides[get_http_client] = lambda: httpx.AsyncClient(transport=Downstream())
     body = {"submission_id": "rl", "entity_summary": {"PERIL": ["fire"]}}
     with TestClient(app) as c:
         codes = [c.post("/synthesize", json=body).status_code for _ in range(3)]

@@ -1,12 +1,8 @@
-from typing import Any
-
 import httpx
 from fastapi.testclient import TestClient
 
-from services.llm.config import LLMSettings
-from services.llm.core.schemas import SynthesisResult
-from services.llm.services.tools import execute_tool
-from services.shared.schemas import RiskFactor, RiskTier, SimilarCase
+from services.llm.services.guardrails import Deadline
+from services.llm.services.tools import ToolRunner
 
 FIRE_SUBMISSION: dict[str, list[str]] = {
     "PERIL": ["fire", "smoke"],
@@ -54,55 +50,13 @@ class PassthroughProvider:
     without making any Claude API or Ollama calls.
     """
 
-    async def synthesize(
+    async def write_narrative(
         self,
         entity_summary: dict[str, list[str]],
         full_text: str,
-        http_client: httpx.AsyncClient,
-        settings: Any,
-    ) -> SynthesisResult:
-        if not isinstance(settings, LLMSettings):
-            settings = LLMSettings()
-
-        pred = await execute_tool(
-            "get_risk_prediction",
-            {"entity_summary": entity_summary, "submission_id": "passthrough"},
-            http_client,
-            settings,
-        )
-        rag = await execute_tool(
-            "get_similar_cases",
-            {"entity_summary": entity_summary},
-            http_client,
-            settings,
-        )
-
-        factors = [
-            RiskFactor(
-                name=f["name"],
-                shap_value=f["shap_value"],
-                direction=f["direction"],
-            )
-            for f in pred.get("key_risk_factors", [])
-        ]
-
-        raw_cases = rag.get("results") or rag.get("similar_cases", [])
-        cases = [
-            SimilarCase(
-                policy_id=c["policy_id"],
-                similarity_score=c["similarity_score"],
-                summary=c["summary"],
-                outcome=c.get("outcome"),
-            )
-            for c in raw_cases
-        ]
-
-        return SynthesisResult(
-            risk_tier=RiskTier(pred.get("risk_tier", "MODERATE")),
-            risk_probability=float(pred.get("risk_probability", 0.5)),
-            predicted_claim_amount=float(pred.get("predicted_claim_amount", 0.0)),
-            key_risk_factors=factors,
-            underwriter_narrative="Integration test passthrough narrative.",
-            similar_cases=cases,
-            confidence_score=float(pred.get("confidence_score", 0.5)),
-        )
+        tools: ToolRunner,
+        deadline: Deadline,
+    ) -> str:
+        await tools.predict(entity_summary)
+        await tools.find_similar(entity_summary)
+        return "Integration test passthrough narrative. " * 3

@@ -31,6 +31,8 @@ async def record(analysis: SubmissionAnalysis, audit_log_path: str, provider: st
         if analysis.hallucination_check
         else None,
         "provider": provider,
+        "degraded": analysis.degraded,
+        "degraded_reasons": analysis.degraded_reasons,
     }
 
     await logger.ainfo("audit_trail", **event)

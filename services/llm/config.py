@@ -31,9 +31,27 @@ class LLMSettings(BaseServiceSettings):
     # Orchestration
     max_tool_rounds: int = 5
     rate_limit: str = "10/minute"
-    request_timeout: float = 30.0
     enable_hallucination_check: bool = False
     audit_log_path: str = "data/audit/audit_trail.jsonl"
+
+    # Time budget. The whole request has request_budget seconds, and each
+    # downstream call gets the smaller of its own cap and what is left.
+    request_budget: float = 30.0
+    request_timeout: float = 30.0
+    tool_timeout: float = 5.0
+
+    # Retries and circuit breaker
+    tool_max_attempts: int = 3
+    llm_max_attempts: int = 2
+    breaker_failure_threshold: int = 3
+    breaker_recovery_seconds: float = 15.0
+    max_output_tokens: int = 900
+
+    # Cost estimates use these list prices whichever model actually ran
+    # (https://platform.claude.com/docs/en/about-claude/pricing, 2026-12-23)
+    priced_as: str = "claude-sonnet-4-6"
+    price_input_per_mtok: float = 3.0
+    price_output_per_mtok: float = 15.0
 
 
 @lru_cache

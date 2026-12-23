@@ -20,3 +20,7 @@ class EmbeddingError(ARIAError):
 
 class SynthesisError(ARIAError):
     """Raised when the LLM synthesis step fails."""
+
+
+class ScoringUnavailableError(ARIAError):
+    """Raised when there is no valid risk score. ARIA never makes one up."""

@@ -49,8 +49,8 @@ def test_full_pipeline_synthesizes_narrative(routed_llm_client: TestClient) -> N
     assert data["processing_time_ms"] > 0
 
 
-def test_pipeline_prediction_fallback(rag_client: TestClient) -> None:
-    """Prediction service returns 404 (non-retryable) — LLM falls back gracefully."""
+def test_pipeline_without_a_score_fails_clearly(rag_client: TestClient) -> None:
+    """Prediction service returns 404 (non-retryable) — no score is invented."""
 
     class PredictionDown(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -84,10 +84,8 @@ def test_pipeline_prediction_fallback(rag_client: TestClient) -> None:
             json={"submission_id": "fallback-test", "entity_summary": FIRE_SUBMISSION},
         )
 
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["risk_tier"] == "MODERATE"
-    assert data["risk_probability"] == 0.5
+    assert resp.status_code == 503
+    assert "risk_tier" not in resp.json()
 
 
 def test_request_id_propagates(
