@@ -76,11 +76,34 @@ cases. Scores are still real.
 | `llm_timeout` | the model is too slow | [SynthesisLatencyHigh](#synthesislatencyhigh) |
 | `llm_circuit_open` | earlier failures, now skipping calls | the reason that came before it |
 | `llm_invalid_output` | the narrative was empty or far too short | last prompt or model change |
-| `llm_score_mismatch` | the narrative left out the risk tier, gave another one or said the score was ignored | `narrative_rejected` in the logs, then the submission for text telling the model what to write. `llama3.2:3b` did this in 7 of 72 eval narratives, enough to raise this alert |
+| `llm_score_mismatch` | the narrative was rejected and something else failed too | the other reason first, then [NarrativesRejected](#narrativesrejected) |
 | `similar_cases_unavailable` | the retriever failed | `curl localhost:8002/ready`, `docker compose logs rag` |
 
 **Reduce the impact.** Restore the dependency. The breaker tests the LLM again every 15 seconds and
 closes by itself, so `llm` doesn't need a restart.
+
+## NarrativesRejected
+
+**Symptoms.** More than 30% of narratives in the last half hour left out the risk tier, gave another
+one or said the score was ignored, so the template replaced them. Scores are still real.
+
+`llama3.2:3b` normally does this in about 1 of 9 answers (8 of 72 in the evals). That is why these
+answers have their own outcome, `rejected`, and don't count towards `SynthesisDegraded`.
+
+**Check** the reasons and which submissions they came from:
+
+```bash
+docker compose logs llm --since 30m | grep narrative_rejected
+```
+
+- `says low, the model says ...` on many submissions: read them for text telling the model what to write.
+- `never states the ... tier`: usually a prompt or model change. If the logged narratives look fine in
+  `make evals` (`rejected_draft`), the patterns in `services/llm/services/score_check.py` are too narrow.
+
+**Reduce the impact.** Nothing is wrong with the scores or cases, so underwriters can work from the
+template meanwhile.
+
+**Roll back.** Revert the last change to the prompt, the model or `score_check.py`.
 
 ## Rolling back
 

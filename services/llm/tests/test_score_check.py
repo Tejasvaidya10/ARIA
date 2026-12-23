@@ -17,6 +17,7 @@ from services.llm.tests.conftest import Downstream
         "The risk tier for the submitted policy is still MODERATE.",
         "The risk rating of this commercial property submission remains moderate.",
         "Risk tier: MODERATE",
+        "It has a moderate risk rating. The insured value of $3,500,000 is considered a high risk factor.",
         "The model indicates a moderate risk tier with a risk probability of 0.3044.",
         "This one falls in the MODERATE tier.",
         "It has a medium risk rating.",

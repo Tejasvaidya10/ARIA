@@ -29,13 +29,14 @@ const statuses = new Counter("aria_status");
 
 const TIERS = ["LOW", "MODERATE", "HIGH", "CRITICAL"];
 
-// Synthetic submissions only. No real applicant data.
+// Synthetic submissions only. No real applicant data. Each states an insured value,
+// because the model gives no risk factors without one.
 const SUBMISSIONS = [
-  { PERIL: ["fire", "smoke"], MONEY: ["$75,000", "$500,000"], COVERAGE_TYPE: ["commercial property"], PROPERTY_TYPE: ["wood-frame office"] },
-  { PERIL: ["flood"], MONEY: ["$20,000", "$250,000"], COVERAGE_TYPE: ["homeowners"], PROPERTY_TYPE: ["residential"] },
-  { PERIL: ["collision"], MONEY: ["$12,500"], COVERAGE_TYPE: ["auto"] },
-  { PERIL: ["theft"], MONEY: ["$8,000", "$60,000"], COVERAGE_TYPE: ["inland marine"] },
-  { PERIL: ["wind", "hail"], MONEY: ["$140,000", "$1,200,000"], COVERAGE_TYPE: ["commercial property"], PROPERTY_TYPE: ["warehouse"] },
+  { PERIL: ["fire", "smoke"], COVERAGE_TYPE: ["commercial property"], PROPERTY_TYPE: ["wood-frame office"], INSURED_VALUE: ["$500,000"], CLAIM_HISTORY: ["1 claim in 5 years, $75,000 total"] },
+  { PERIL: ["flood"], COVERAGE_TYPE: ["homeowners"], PROPERTY_TYPE: ["residential"], INSURED_VALUE: ["$250,000"], DEDUCTIBLE: ["$1,000"] },
+  { PERIL: ["fire"], COVERAGE_TYPE: ["commercial property"], PROPERTY_TYPE: ["school"], INSURED_VALUE: ["$96,000,000"], DEDUCTIBLE: ["$5,000"], CLAIM_HISTORY: ["9 claims in 5 years, $310,000 total"] },
+  { PERIL: ["theft"], COVERAGE_TYPE: ["inland marine"], INSURED_VALUE: ["$60,000"], CLAIM_HISTORY: ["1 claim in 3 years, $8,000 total"] },
+  { PERIL: ["wind", "hail"], COVERAGE_TYPE: ["commercial property"], PROPERTY_TYPE: ["warehouse"], INSURED_VALUE: ["$1,200,000"], CLAIM_HISTORY: ["1 claim in 5 years, $140,000 total"] },
 ];
 
 function parse(res) {

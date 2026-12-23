@@ -16,7 +16,8 @@ _TIER_CLAIMS = [
         re.I,
     ),
     re.compile(
-        rf"\b(?:rated|classified|categori[sz]ed|assessed|considered)(?: as| at)?(?: an?)?\W{{0,4}}{_TIER}\b",
+        rf"\b(?:rated|classified|categori[sz]ed|assessed|considered)(?: as| at)?(?: an?)?"
+        rf"\W{{0,4}}{_TIER}\b(?!\W{{0,3}}risk factor)",
         re.I,
     ),
     re.compile(rf"\b{_TIER}[ -]risk (?:tier|submission|rating|level|category|profile)\b", re.I),

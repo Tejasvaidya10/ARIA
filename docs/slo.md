@@ -8,11 +8,13 @@ These cover `POST /synthesize`, the request an underwriter waits for.
 |---|---|---|
 | Availability | 99% of requests get an answer without a 5xx | `http_requests_total{job="llm", handler="/synthesize"}` |
 | Latency | p95 under 35 seconds | `http_request_duration_seconds_bucket`, same labels |
-| Completeness | under 5% of answers degraded | `aria_synthesis_total{outcome="degraded"}` |
+| Completeness | under 5% of answers degraded by an outage | `aria_synthesis_total{outcome="degraded"}` |
+| Narrative quality | under 30% of narratives rejected for not matching the score | `aria_synthesis_total{outcome="rejected"}` |
 | Estimated cost | under $0.04 per request | `aria_llm_estimated_cost_usd_total` over `aria_synthesis_total` |
 
 Availability and completeness are separate on purpose. With the fallback in place, an LLM outage
-leaves availability at 100%, so availability on its own would hide it.
+leaves availability at 100%, so availability on its own would hide it. Rejected narratives are counted
+apart from outages, because a small model has some all the time.
 
 ## Where the numbers come from
 
@@ -47,7 +49,8 @@ new features.
 
 ## Alerts
 
-All four use a 2 minute window and must hold for 30 seconds. They are defined in
+The first four use a 2 minute window, `NarrativesRejected` uses 30 minutes, and all must hold for 30
+seconds. They are defined in
 `monitoring/prometheus/rules.yml`.
 
 | Alert | Fires when | What to do |
@@ -56,6 +59,7 @@ All four use a 2 minute window and must hold for 30 seconds. They are defined in
 | `SynthesisErrorRateHigh` | more than 2% of requests fail | [runbook](runbook.md#synthesiserrorratehigh) |
 | `SynthesisCostSpike` | estimated cost above $0.04 per request | [runbook](runbook.md#synthesiscostspike) |
 | `SynthesisDegraded` | more than 5% of answers degraded | [runbook](runbook.md#synthesisdegraded) |
+| `NarrativesRejected` | more than 30% of at least 20 narratives rejected | [runbook](runbook.md#narrativesrejected) |
 
 The windows are short because this runs at low, bursty traffic on one machine. With steady
 production traffic, longer windows and burn-rate alerts would be less noisy.

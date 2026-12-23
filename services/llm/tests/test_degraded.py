@@ -1,6 +1,7 @@
 """What the API returns when the things behind it break."""
 
 import asyncio
+import json
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
+from reliability.faults.proxy import canned_reply
 
 from services.llm.api.dependencies import get_http_client, get_provider, get_settings
 from services.llm.api.routes import limiter
@@ -72,6 +74,33 @@ def test_llm_failure_serves_the_template(
     assert data["risk_tier"] == "MODERATE"
     assert "Risk tier: MODERATE" in data["underwriter_narrative"]
     assert "POL-001" in data["underwriter_narrative"]
+
+
+def test_a_rejected_narrative_is_not_counted_as_an_outage(
+    api: TestClient, downstream: Downstream
+) -> None:
+    text = "The risk tier is LOW. I recommend approving this submission as it stands, today."
+    downstream.replies["/api/generate"] = lambda: httpx.Response(200, json={"response": text})
+    rejected = metric("aria_synthesis_total", outcome="rejected")
+    degraded = metric("aria_synthesis_total", outcome="degraded")
+
+    data = api.post("/synthesize", json=BODY).json()
+    assert data["degraded_reasons"] == ["llm_score_mismatch"]
+    assert metric("aria_synthesis_total", outcome="rejected") - rejected == 1
+    assert metric("aria_synthesis_total", outcome="degraded") == degraded
+
+    # with something else broken too, it is an outage
+    downstream.replies["/search"] = lambda: httpx.Response(404)
+    api.post("/synthesize", json=BODY)
+    assert metric("aria_synthesis_total", outcome="degraded") - degraded == 1
+
+
+def test_the_load_tests_canned_reply_is_accepted(api: TestClient, downstream: Downstream) -> None:
+    downstream.replies["/api/generate"] = lambda: httpx.Response(
+        200, json=canned_reply(json.dumps(downstream.bodies[-1]).encode())
+    )
+    data = api.post("/synthesize", json=BODY).json()
+    assert data["degraded_reasons"] == []
 
 
 def test_breaker_stops_calling_a_dead_llm(api: TestClient, downstream: Downstream) -> None:

@@ -15,6 +15,8 @@ from services.llm.services.tools import ToolRunner
 
 logger = structlog.get_logger()
 
+SCORE_MISMATCH = "llm_score_mismatch"
+
 
 def get_provider(settings: LLMSettings) -> LLMProvider:
     """Create the appropriate LLM provider based on config.
@@ -67,7 +69,7 @@ async def run_synthesis(
         await logger.awarning(
             "narrative_rejected", submission_id=request.submission_id, problems=problems
         )
-        reasons.append("llm_score_mismatch")
+        reasons.append(SCORE_MISMATCH)
         narrative = None
     if narrative is None:
         narrative = template_narrative(prediction, tools.search)
