@@ -49,6 +49,13 @@ Do not fabricate risk scores, SHAP factors, or similar cases.
 
 Always call both tools before writing your assessment."""
 
+# Closes the prompt for models that don't use tools.
+NARRATIVE_REQUEST = (
+    "Based on the above data, write a professional underwriter narrative. "
+    "Reference specific risk factors, compare against similar cases, "
+    "and provide a clear recommendation (approve, approve with conditions, or decline)."
+)
+
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "get_risk_prediction",
@@ -246,7 +253,5 @@ def format_tool_results_prompt(
         f"{json.dumps(prediction, indent=2)}\n\n"
         "Similar Historical Cases:\n"
         f"{json.dumps(search, indent=2)}\n\n"
-        "Based on the above data, write a professional underwriter narrative. "
-        "Reference specific risk factors, compare against similar cases, "
-        "and provide a clear recommendation (approve, approve with conditions, or decline)."
+        f"{NARRATIVE_REQUEST}"
     )

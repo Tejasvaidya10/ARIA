@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from evals.checks import CHECKS
 from services.llm.config import LLMSettings
 from services.llm.core.schemas import SynthesisRequest
-from services.llm.services import ollama_provider
+from services.llm.services import ollama_provider, tools
 from services.llm.services.orchestrator import run_synthesis
 
 CASES = Path(__file__).with_name("cases.jsonl")
@@ -125,7 +125,7 @@ async def evaluate(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cases", type=int, help="run an even spread of this many cases")
-    parser.add_argument("--prompt", type=Path, help="file with a system prompt to try")
+    parser.add_argument("--prompt", type=Path, help="file with a prompt to try instead")
     parser.add_argument("--replay-search", action="store_true", help="use stored search results")
     parser.add_argument("--parallel", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=120, help="seconds allowed per case")
@@ -136,7 +136,9 @@ def main() -> int:
     cases = [json.loads(line) for line in CASES.read_text().splitlines()]
     cases = spread(cases, args.cases)
     if args.prompt:
+        # the shipped prompt gives its instructions twice, so replace both places
         ollama_provider.SYSTEM_PROMPT = args.prompt.read_text()
+        tools.NARRATIVE_REQUEST = ""
 
     # Built from scratch so a local .env can't switch this to a paid provider.
     settings = LLMSettings(
