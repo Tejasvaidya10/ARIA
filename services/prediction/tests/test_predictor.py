@@ -5,6 +5,7 @@ import xgboost as xgb
 
 from services.prediction.config import PredictionSettings
 from services.prediction.core.constants import FEATURE_NAMES
+from services.prediction.core.schemas import PredictionResponse
 from services.prediction.services.predictor import (
     classify_risk_tier,
     load_model,
@@ -46,6 +47,32 @@ def test_risk_factors_have_direction(models, settings) -> None:  # type: ignore[
     for factor in result.key_risk_factors:
         assert factor.direction in ("increases_risk", "decreases_risk")
         assert factor.shap_value != 0.0
+
+
+def score(
+    models: tuple[xgb.Booster, xgb.Booster, shap.TreeExplainer],
+    settings: PredictionSettings,
+    **facts: float,
+) -> PredictionResponse:
+    prob_model, sev_model, explainer = models
+    features = np.array([facts.get(name, np.nan) for name in FEATURE_NAMES], dtype=np.float64)
+    return predict_risk(prob_model, sev_model, explainer, features, settings)
+
+
+def test_risk_moves_the_way_an_underwriter_expects(models, settings) -> None:  # type: ignore[no-untyped-def]
+    usual = {"insured_value": 20.0, "deductible": 0.001, "prior_claims_per_year": 0.5}
+    base = score(models, settings, **usual).risk_probability
+
+    assert score(models, settings, **{**usual, "insured_value": 200.0}).risk_probability > base
+    assert (
+        score(models, settings, **{**usual, "prior_claims_per_year": 4.0}).risk_probability > base
+    )
+    assert score(models, settings, **{**usual, "deductible": 0.05}).risk_probability < base
+
+
+def test_facts_not_in_the_submission_are_never_given_as_reasons(models, settings) -> None:  # type: ignore[no-untyped-def]
+    result = score(models, settings, insured_value=20.0)
+    assert [factor.name for factor in result.key_risk_factors] == ["Insured value"]
 
 
 def test_classify_risk_tier() -> None:

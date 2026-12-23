@@ -9,6 +9,8 @@ FIRE_SUBMISSION: dict[str, list[str]] = {
     "MONEY": ["$75,000", "$500,000"],
     "COVERAGE_TYPE": ["commercial property"],
     "PROPERTY_TYPE": ["wood-frame office"],
+    "INSURED_VALUE": ["$500,000"],
+    "CLAIM_HISTORY": ["1 claim in 5 years, $75,000 total"],
 }
 
 

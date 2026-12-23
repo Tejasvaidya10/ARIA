@@ -47,7 +47,7 @@ def _get_shap_factors(explainer: shap.TreeExplainer, features: np.ndarray) -> li
 
     dmatrix = xgb.DMatrix(features.reshape(1, -1), feature_names=FEATURE_NAMES)
     shap_values = explainer.shap_values(dmatrix)
-    factors = _extract_risk_factors(shap_values[0])
+    factors = _extract_risk_factors(shap_values[0], features)
 
     if len(_shap_cache) >= _SHAP_CACHE_MAX:
         _shap_cache.pop(next(iter(_shap_cache)))
@@ -98,13 +98,19 @@ def classify_risk_tier(probability: float, settings: PredictionSettings) -> Risk
     return RiskTier.CRITICAL
 
 
-def _extract_risk_factors(shap_values: np.ndarray) -> list[RiskFactor]:  # type: ignore[type-arg]
-    """Pick the top-k features by absolute SHAP value."""
+def _extract_risk_factors(
+    shap_values: np.ndarray,  # type: ignore[type-arg]
+    features: np.ndarray,  # type: ignore[type-arg]
+) -> list[RiskFactor]:
+    """Pick the top-k stated features by absolute SHAP value."""
     abs_values = np.abs(shap_values)
     top_indices = np.argsort(abs_values)[::-1][:TOP_K_SHAP_FEATURES]
 
     factors = []
     for idx in top_indices:
+        # a fact the submission never gave can't be a reason
+        if np.isnan(features[idx]):
+            continue
         val = float(shap_values[idx])
         if abs(val) < 1e-6:
             continue
