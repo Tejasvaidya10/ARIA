@@ -18,7 +18,7 @@ class LLMSettings(BaseServiceSettings):
 
     # Anthropic (Claude)
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-sonnet-4-6-20250514"
+    anthropic_model: str = "claude-sonnet-4-6"
 
     # Ollama (local dev)
     ollama_base_url: str = "http://localhost:11434"
