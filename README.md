@@ -204,7 +204,7 @@ Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $
 - Encodes the entity summary into a 384-dim vector using `all-MiniLM-L6-v2`
 - Searches a FAISS IndexFlatIP index containing 2,126 vectors:
   - Kaggle insurance claims (IDs 0-9999)
-  - SEC EDGAR 10-K filings from 8 major insurers (IDs 10000+)
+  - SEC EDGAR 10-K filings from 6 large insurers (IDs 10000+)
 - Returns top-k similar cases with similarity scores
 - Sub-50ms latency at current index size
 
