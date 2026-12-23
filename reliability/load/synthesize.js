@@ -9,9 +9,14 @@ import { Counter, Rate, Trend } from "k6/metrics";
 const target = __ENV.TARGET || "http://llm:8003";
 
 export const options = {
-  vus: Number(__ENV.VUS || 2),
-  duration: __ENV.DURATION || "60s",
-  gracefulStop: "130s",
+  scenarios: {
+    steady: {
+      executor: "constant-vus",
+      vus: Number(__ENV.VUS || 2),
+      duration: __ENV.DURATION || "60s",
+      gracefulStop: "130s",
+    },
+  },
   summaryTrendStats: ["count", "min", "med", "avg", "p(95)", "p(99)", "max"],
 };
 
@@ -67,8 +72,8 @@ export function handleSummary(data) {
   const round = (n) => (n === null || n === undefined ? null : Math.round(n));
   const summary = {
     label: __ENV.LABEL || "run",
-    vus: options.vus,
-    duration: options.duration,
+    vus: options.scenarios.steady.vus,
+    duration: options.scenarios.steady.duration,
     requests: value("aria_latency_ms", "count"),
     valid_rate: value("aria_valid", "rate"),
     degraded_rate: value("aria_degraded", "rate"),

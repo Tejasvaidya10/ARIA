@@ -1,0 +1,14 @@
+{
+  "label": "baseline-normal",
+  "vus": 1,
+  "duration": "2m30s",
+  "requests": 9,
+  "valid_rate": 1,
+  "degraded_rate": 0,
+  "latency_ms": {
+    "p50": 16725,
+    "p95": 20328,
+    "p99": 20482,
+    "max": 20520
+  }
+}
