@@ -76,7 +76,7 @@ cases. Scores are still real.
 | `llm_timeout` | the model is too slow | [SynthesisLatencyHigh](#synthesislatencyhigh) |
 | `llm_circuit_open` | earlier failures, now skipping calls | the reason that came before it |
 | `llm_invalid_output` | the narrative was empty or far too short | last prompt or model change |
-| `llm_score_mismatch` | the narrative left out the risk tier, gave another one or said the score was ignored | `narrative_rejected` in the logs, then the submission for text telling the model what to write. `llama3.2:3b` does this in about 1 of 12 answers, enough to raise this alert |
+| `llm_score_mismatch` | the narrative left out the risk tier, gave another one or said the score was ignored | `narrative_rejected` in the logs, then the submission for text telling the model what to write. `llama3.2:3b` does this in about 1 of 10 answers, enough to raise this alert |
 | `similar_cases_unavailable` | the retriever failed | `curl localhost:8002/ready`, `docker compose logs rag` |
 
 **Reduce the impact.** Restore the dependency. The breaker tests the LLM again every 15 seconds and
