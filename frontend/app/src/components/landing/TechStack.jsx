@@ -9,7 +9,7 @@ const stack = [
   ['Orchestration', 'Docker Compose'],
   ['Frontend', 'React + Tailwind'],
   ['CI/CD', 'GitHub Actions'],
-  ['Data Sources', 'Kaggle + SEC EDGAR'],
+  ['Data Sources', 'Wisconsin property fund + SEC EDGAR'],
   ['Explainability', 'SHAP values'],
 ]
 

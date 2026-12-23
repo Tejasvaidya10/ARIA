@@ -1,32 +1,69 @@
 {
   "submission_id": "ARIA-2024-0219",
-  "filename": "residential_fire_claim.pdf",
+  "filename": "library_system.pdf",
   "risk_tier": "MODERATE",
-  "risk_probability": 0.4812,
-  "predicted_claim_amount": 34750,
+  "risk_probability": 0.4487,
+  "predicted_claim_amount": 10062,
   "key_risk_factors": [
-    { "name": "Fire peril present", "shap_value": 0.612, "direction": "increases_risk" },
-    { "name": "Highest monetary value", "shap_value": 0.284, "direction": "increases_risk" },
-    { "name": "Property construction risk", "shap_value": 0.191, "direction": "increases_risk" },
-    { "name": "Umbrella coverage present", "shap_value": -0.243, "direction": "decreases_risk" },
-    { "name": "Total entities in document", "shap_value": -0.178, "direction": "decreases_risk" }
+    {
+      "name": "Insured value",
+      "shap_value": 0.54341,
+      "direction": "increases_risk"
+    },
+    {
+      "name": "Deductible",
+      "shap_value": 0.191881,
+      "direction": "increases_risk"
+    },
+    {
+      "name": "Prior claims per year",
+      "shap_value": -0.09732,
+      "direction": "decreases_risk"
+    }
   ],
-  "underwriter_narrative": "## Risk Assessment Summary\n\nThis submission presents a **MODERATE risk** profile with a predicted claim probability of 48.1%. The residential fire claim involves a single-family home with wood-frame construction and standard coverage limits.\n\n## Key Concerns\n\n- **Fire peril exposure**: Wood-frame construction increases vulnerability to fire spread and structural damage\n- **Monetary exposure**: Dwelling replacement value of $280,000 falls within the moderate-severity range for residential claims\n- **Construction risk**: Older construction vintage may not meet current fire-resistance standards\n\n## Mitigating Factors\n\n- **Umbrella coverage**: $1M umbrella policy provides additional protection layer\n- **Single-family structure**: Limits exposure to one dwelling unit\n- **Standard claim pattern**: Residential fire claims in this value range have predictable outcomes\n\n## Historical Comparison\n\nSimilar residential fire claims in our database show average payouts of $28,000–$42,000. This submission falls squarely within expected parameters. SEC EDGAR filings from Hartford indicate stable loss ratios for residential fire coverage in this geographic tier.\n\n## Recommendation\n\n**Approve with Conditions** — Standard underwriting approval recommended. Require current fire inspection report and verification of smoke detector installation. Consider 5% premium adjustment for construction vintage.",
+  "underwriter_narrative": "## Risk Assessment Summary\n\nThis submission is **MODERATE risk**, with a 44.9% chance of a building or contents claim in a year. It covers a library system insured for $38,000,000.\n\n## Key Concerns\n\n- **Insured value**: several buildings raise the chance that one of them has a loss\n- **Deductible**: at $1,000, small theft and water losses would reach the policy\n\n## Mitigating Factors\n\n- **Prior claims per year**: three claims in five years, $42,000 in total, is modest for this size\n\n## Historical Comparison\n\nThe retrieved filings are general insurer disclosures and add little to this decision.\n\n## Recommendation\n\n**Approve with conditions**. Ask for a higher deductible and details of the water damage repairs. If there is a claim, the model's typical cost is about $10,062.",
   "similar_cases": [
-    { "policy_id": "PLY-2023-00614", "similarity_score": 0.88, "summary": "Residential fire, wood-frame, kitchen origin, severity: major damage", "outcome": "Claim: $38,200" },
-    { "policy_id": "PLY-2024-00187", "similarity_score": 0.83, "summary": "House fire, electrical cause, partial loss, severity: major damage", "outcome": "Claim: $29,800" },
-    { "policy_id": "PLY-2022-00923", "similarity_score": 0.74, "summary": "Residential fire, detached garage, contained, severity: minor damage", "outcome": "Claim: $12,400" },
-    { "policy_id": "EDGAR-HARTFORD-0381", "similarity_score": 0.69, "summary": "Residential fire loss trends and reserve adequacy in personal lines", "outcome": "SEC Filing: Hartford 10-K" }
+    {
+      "policy_id": "EDGAR-TRAVELERS-0912",
+      "similarity_score": 0.592,
+      "summary": "NORP: Complex; COVERAGE_TYPE: general liability, business interruption; ORG: Company; MONEY: $1.70 billion; DATE: December 31, 2025; WORK_OF_ART: Asbestos Claims and Litigation",
+      "outcome": "10-K risk disclosure from Travelers"
+    },
+    {
+      "policy_id": "EDGAR-TRAVELERS-1028",
+      "similarity_score": 0.5861,
+      "summary": "DATE: 2024, recent accident years, 2023; MONEY: $ 490 million, $ 38 million, $ 143 million; ORG: Company, Business Insurance, Bond & Specialty Insurance; COVERAGE_TYPE: general liability, workers' com",
+      "outcome": "10-K risk disclosure from Travelers"
+    },
+    {
+      "policy_id": "EDGAR-HARTFORD-0484",
+      "similarity_score": 0.5824,
+      "summary": "MONEY: $ 300 and, $ 1.5 billion, 1,264; LAW: the Navigators ADC; ORG: the A&E ADC, ADC, 10 - Reserve for Unpaid Losses and Loss Adjustment Expenses; DATE: December 31, 2025, the years ended December 3",
+      "outcome": "10-K risk disclosure from Hartford"
+    }
   ],
-  "confidence_score": 0.713,
+  "confidence_score": 0.1027,
   "processing_time_ms": 2184,
   "entities": {
-    "PERIL": ["fire", "smoke damage"],
-    "COVERAGE_TYPE": ["homeowners", "umbrella $1M"],
-    "MONEY": ["$280,000", "$45,000"],
-    "PROPERTY_TYPE": ["wood-frame single-family home"],
-    "VEHICLE": [],
-    "INJURY": []
+    "INSURED_VALUE": [
+      "$38,000,000"
+    ],
+    "PERIL": [
+      "theft",
+      "water damage"
+    ],
+    "COVERAGE_TYPE": [
+      "building and contents"
+    ],
+    "PROPERTY_TYPE": [
+      "library"
+    ],
+    "DEDUCTIBLE": [
+      "$1,000"
+    ],
+    "CLAIM_HISTORY": [
+      "3 claims in 5 years, $42,000 total"
+    ]
   },
   "pipeline_trace": {
     "ingestion_ms": 118,

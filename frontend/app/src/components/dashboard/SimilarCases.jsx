@@ -3,7 +3,7 @@ export default function SimilarCases({ cases }) {
     <div className="card p-5 flex flex-col">
       <div className="flex items-center justify-between mb-1 shrink-0">
         <h3 className="text-sm font-semibold text-ink-900">Similar Cases</h3>
-        <span className="text-[10px] text-ink-400 font-mono">2,126 vectors</span>
+        <span className="text-[10px] text-ink-400 font-mono">2,101 vectors</span>
       </div>
       <p className="text-[11px] text-ink-400 mb-4 shrink-0">FAISS nearest-neighbor retrieval</p>
 

@@ -54,7 +54,7 @@ export default function KpiCards({ data }) {
           <span className="text-lg text-ink-400">$</span>
           {data.predicted_claim_amount.toLocaleString()}
         </p>
-        <p className="text-[11px] text-ink-400 mt-2">XGBoost severity model</p>
+        <p className="text-[11px] text-ink-400 mt-2">Typical cost if there is a claim</p>
       </div>
 
       {/* Confidence */}

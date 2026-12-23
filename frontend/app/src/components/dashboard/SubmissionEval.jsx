@@ -2,34 +2,9 @@ import { useState } from 'react'
 
 // Valid SHAP display names from services/prediction/core/constants.py
 const VALID_FEATURE_NAMES = new Set([
-  'Total entities in document',
-  'Monetary values mentioned',
-  'Number of perils mentioned',
-  'Coverage types mentioned',
-  'Claim statuses mentioned',
-  'Property types mentioned',
-  'Vehicles mentioned',
-  'Open claim present',
-  'Denied claim present',
-  'Fire peril present',
-  'Flood peril present',
-  'Earthquake peril present',
-  'Wind peril present',
-  'Cyber coverage requested',
-  'Umbrella coverage present',
-  'Highest monetary value',
-  'Average monetary value',
-  'Count of monetary references',
-  'Prior claims history',
-  'Property construction risk',
-  'Breadth of coverage requested',
-  'Variety of perils',
-  'Bodily injuries reported',
-  'Vehicles involved in incident',
-  'Witnesses present',
-  'Police contacted',
-  'Vehicle age (years)',
-  'Multi-vehicle incident',
+  'Insured value',
+  'Deductible',
+  'Prior claims per year',
 ])
 
 const TIER_RANGES = {
