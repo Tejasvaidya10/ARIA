@@ -28,7 +28,7 @@ services:
       LLM_PREDICTION_SERVICE_URL: http://faults:9001
       LLM_RAG_SERVICE_URL: http://faults:9002
       LLM_RATE_LIMIT: 100000/minute
-      LLM_REQUEST_TIMEOUT: "30"
+      LLM_REQUEST_TIMEOUT: ${ARIA_LLM_TIMEOUT:-45}
     depends_on:
       faults:
         condition: service_healthy

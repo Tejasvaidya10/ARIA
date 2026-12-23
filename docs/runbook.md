@@ -13,7 +13,7 @@ Settings below go in `.env`, then `docker compose up -d llm` applies them.
 
 ## SynthesisLatencyHigh
 
-**Symptoms.** Underwriters wait 25 seconds or more. Answers may still be correct.
+**Symptoms.** Underwriters wait 35 seconds or more. Answers may still be correct.
 
 **Check**
 - *LLM calls by result*: many `timeout` means the model is slow.
@@ -22,7 +22,7 @@ Settings below go in `.env`, then `docker compose up -d llm` applies them.
 - `ollama ps` shows whether the model fell back from GPU to CPU or shares memory with another.
 
 **Reduce the impact**
-- Lower `LLM_REQUEST_BUDGET` to 15. Users get the template answer sooner.
+- Lower `LLM_REQUEST_BUDGET` to 20. Users get the template answer sooner.
 - Lower `LLM_MAX_OUTPUT_TOKENS` to 400. Shorter narratives finish faster.
 - Restart Ollama if the model is stuck.
 

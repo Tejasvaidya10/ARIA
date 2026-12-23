@@ -21,7 +21,7 @@ llm_latency = Histogram(
     "aria_llm_latency_seconds",
     "Time spent waiting on the LLM",
     ["provider", "model"],
-    buckets=(0.5, 1, 2.5, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 45, 60, 120),
+    buckets=(0.5, 1, 2.5, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 35, 45, 60, 120),
 )
 llm_tokens = Counter(
     "aria_llm_tokens_total",

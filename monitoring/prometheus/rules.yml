@@ -36,12 +36,12 @@ groups:
     interval: 15s
     rules:
       - alert: SynthesisLatencyHigh
-        expr: aria:synthesize_latency_seconds:p95_2m > 25
+        expr: aria:synthesize_latency_seconds:p95_2m > 35
         for: 30s
         labels:
           severity: page
         annotations:
-          summary: "p95 synthesis latency is {{ $value | humanizeDuration }}, target is 25s"
+          summary: "p95 synthesis latency is {{ $value | humanizeDuration }}, target is 35s"
           runbook: docs/runbook.md#synthesislatencyhigh
 
       - alert: SynthesisErrorRateHigh

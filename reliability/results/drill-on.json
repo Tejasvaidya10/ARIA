@@ -1,0 +1,87 @@
+{
+  "llm_down": {
+    "requests": 90,
+    "valid": 1.0,
+    "degraded": 1.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 0.02,
+    "p95_s": 0.43,
+    "alerts_fired_after_s": {
+      "SynthesisDegraded": 43.9
+    },
+    "recovered_after_s": 5.7,
+    "breaker_opened": true,
+    "peak_est_cost_usd": 0.008883287894308626
+  },
+  "llm_slow": {
+    "requests": 90,
+    "valid": 1.0,
+    "degraded": 1.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 0.03,
+    "p95_s": 29.52,
+    "alerts_fired_after_s": {
+      "SynthesisDegraded": 83.6,
+      "SynthesisLatencyHigh": 83.6
+    },
+    "recovered_after_s": 30.4,
+    "breaker_opened": true,
+    "peak_est_cost_usd": 0.013050000000000006
+  },
+  "retriever_killed": {
+    "requests": 92,
+    "valid": 1.0,
+    "degraded": 1.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 2.4,
+    "p95_s": 3.12,
+    "alerts_fired_after_s": {
+      "SynthesisDegraded": 52.2
+    },
+    "recovered_after_s": 43.4,
+    "breaker_opened": false,
+    "peak_est_cost_usd": 0.013050000000000006
+  },
+  "malformed_tool_output": {
+    "requests": 91,
+    "valid": 1.0,
+    "degraded": 1.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 2.03,
+    "p95_s": 2.11,
+    "alerts_fired_after_s": {
+      "SynthesisDegraded": 53.1
+    },
+    "recovered_after_s": 2.4,
+    "breaker_opened": false,
+    "peak_est_cost_usd": 0.013049999999999786
+  },
+  "token_spike": {
+    "requests": 91,
+    "valid": 1.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 2.03,
+    "p95_s": 2.39,
+    "alerts_fired_after_s": {
+      "SynthesisCostSpike": 53.3
+    },
+    "recovered_after_s": 2.6,
+    "breaker_opened": false,
+    "peak_est_cost_usd": 0.2407591836734688
+  },
+  "scorer_errors": {
+    "requests": 90,
+    "valid": 0.011,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 0.29,
+    "p95_s": 0.56,
+    "alerts_fired_after_s": {
+      "SynthesisErrorRateHigh": 53.3
+    },
+    "recovered_after_s": 3.1,
+    "breaker_opened": false,
+    "peak_est_cost_usd": 0.013049999999999784
+  }
+}

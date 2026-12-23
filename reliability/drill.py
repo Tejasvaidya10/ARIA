@@ -1,7 +1,7 @@
 """Run the failure tests against one stack and record what happened.
 
     python reliability/drill.py --label on
-    python reliability/drill.py --label off --tag baseline --port-offset 1
+    python reliability/drill.py --label off --tag baseline --llm-timeout 30 --port-offset 1
 
 Each fault runs under the same load: healthy, then broken, then repaired. The
 LLM is a canned reply (see faults/proxy.py), so the numbers describe how ARIA
@@ -38,7 +38,7 @@ FAULTS: dict[str, tuple[str, dict[str, Any]]] = {
 
 
 class Stack:
-    def __init__(self, label: str, tag: str, offset: int) -> None:
+    def __init__(self, label: str, tag: str, offset: int, llm_timeout: int) -> None:
         self.label = label
         self.faults_url = f"http://localhost:{9910 + offset}"
         self.prometheus_url = f"http://localhost:{9190 + offset}"
@@ -49,6 +49,7 @@ class Stack:
             "ARIA_LLM_PORT": str(8103 + offset),
             "ARIA_FAULTS_PORT": str(9910 + offset),
             "ARIA_PROMETHEUS_PORT": str(9190 + offset),
+            "ARIA_LLM_TIMEOUT": str(llm_timeout),
             "LLM_CANNED_SECONDS": "2",
             "LLM_PROVIDER": "ollama",
         }
@@ -169,11 +170,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--label", required=True, help="name for this stack, e.g. on or off")
     parser.add_argument("--tag", default="latest", help="image tag to test")
+    parser.add_argument("--llm-timeout", type=int, default=45, help="LLM_REQUEST_TIMEOUT")
     parser.add_argument("--port-offset", type=int, default=0, help="to run two stacks at once")
     parser.add_argument("--only", nargs="*", choices=FAULTS, default=list(FAULTS))
     args = parser.parse_args()
 
-    stack = Stack(args.label, args.tag, args.port_offset)
+    stack = Stack(args.label, args.tag, args.port_offset, args.llm_timeout)
     out = RESULTS / f"drill-{args.label}.json"
     results = json.loads(out.read_text()) if out.exists() else {}
     stack.compose("up", "-d", "--no-build", "--wait", *SERVICES)

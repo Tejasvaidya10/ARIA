@@ -49,7 +49,7 @@ To see ingestion and synthesis in one trace, send the same `traceparent` header 
 
 The order of defences on each call:
 
-1. **Time budget.** A request has `LLM_REQUEST_BUDGET` seconds (30). Tools get up to 5 of them,
+1. **Time budget.** A request has `LLM_REQUEST_BUDGET` seconds (45). Tools get up to 5 of them,
    the LLM gets what is left minus half a second to build the fallback.
 2. **Retries.** Tools get 3 attempts and the LLM gets 2, with random backoff, and only for
    connection errors and 5xx (plus 429 from the LLM). An LLM timeout is not retried because the

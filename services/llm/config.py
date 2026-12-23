@@ -37,8 +37,8 @@ class LLMSettings(BaseServiceSettings):
 
     # Time budget. The whole request has request_budget seconds, and each
     # downstream call gets the smaller of its own cap and what is left.
-    request_budget: float = 30.0
-    request_timeout: float = 30.0
+    request_budget: float = 45.0
+    request_timeout: float = 45.0
     tool_timeout: float = 5.0
 
     # Retries and circuit breaker

@@ -1,0 +1,80 @@
+{
+  "llm_down": {
+    "requests": 91,
+    "valid": 0.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 0.1,
+    "p95_s": 1.81,
+    "alerts_fired_after_s": {
+      "SynthesisErrorRateHigh": 58.9
+    },
+    "recovered_after_s": 2.5,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  },
+  "llm_slow": {
+    "requests": 90,
+    "valid": 0.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 30.04,
+    "p95_s": 30.65,
+    "alerts_fired_after_s": {
+      "SynthesisErrorRateHigh": 68.3
+    },
+    "recovered_after_s": 2.1,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  },
+  "retriever_killed": {
+    "requests": 93,
+    "valid": 1.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 1.0,
+    "p50_s": 5.09,
+    "p95_s": 6.91,
+    "alerts_fired_after_s": {},
+    "recovered_after_s": 23.3,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  },
+  "malformed_tool_output": {
+    "requests": 91,
+    "valid": 0.011,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 2.03,
+    "p95_s": 2.05,
+    "alerts_fired_after_s": {
+      "SynthesisErrorRateHigh": 51.9
+    },
+    "recovered_after_s": 2.8,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  },
+  "token_spike": {
+    "requests": 91,
+    "valid": 1.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.0,
+    "p50_s": 2.03,
+    "p95_s": 2.48,
+    "alerts_fired_after_s": {},
+    "recovered_after_s": 2.8,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  },
+  "scorer_errors": {
+    "requests": 90,
+    "valid": 1.0,
+    "degraded": 0.0,
+    "unflagged_incomplete": 0.956,
+    "p50_s": 5.05,
+    "p95_s": 5.93,
+    "alerts_fired_after_s": {},
+    "recovered_after_s": 2.6,
+    "breaker_opened": false,
+    "peak_est_cost_usd": null
+  }
+}
