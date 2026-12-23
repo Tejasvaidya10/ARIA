@@ -6,7 +6,8 @@
 
 Scoring always runs live. Retrieval runs live when the FAISS index exists.
 The index is built from data that isn't in the repo, so CI replays the search
-results stored with each case instead.
+results stored with each case instead. In those, the SEC filings are real and the
+property policies are invented (IDs from 900001), because the data can't be shared here.
 """
 
 import argparse

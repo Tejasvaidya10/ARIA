@@ -5,6 +5,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from services.llm.services.case_labels import CITATION
+
 TIERS = ("LOW", "MODERATE", "HIGH", "CRITICAL")
 MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k|m|thousand|million)?\b", re.IGNORECASE)
 # Historical cases are numbered like 521585 or EDGAR-AIG-0200.
@@ -64,6 +66,10 @@ def cites_only_known_facts(case: dict[str, Any], analysis: dict[str, Any]) -> li
     known_ids = {c["policy_id"].upper() for c in analysis["similar_cases"]}
     for cited in sorted({m.upper() for m in CASE_ID.findall(text)} - known_ids):
         problems.append(f"unknown case {cited}")
+
+    # real labels were replaced with IDs, so any left over match no retrieved case
+    unknown = {int(n) for c in CITATION.findall(text) for n in re.findall(r"\d+", c)}
+    problems += [f"unknown case label {n}" for n in sorted(unknown)]
 
     known = _amounts(known_text) | {analysis["predicted_claim_amount"]}
     for amount in sorted(_amounts(text)):

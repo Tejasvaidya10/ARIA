@@ -16,6 +16,7 @@ from tenacity import (
 
 from services.llm.config import LLMSettings
 from services.llm.core.schemas import PredictionOutput, SearchOutput
+from services.llm.services.case_labels import CaseLabels
 from services.llm.services.guardrails import Deadline
 from services.llm.services.metrics import tool_calls
 from services.shared.exceptions import ScoringUnavailableError
@@ -35,7 +36,8 @@ everything into a professional underwriter narrative.
 
 Guidelines for the narrative:
 - Reference specific risk factors and their SHAP-based explanations
-- Compare against similar historical cases when available
+- Compare against similar historical cases when available, citing them by label (Case 1)
+- Only use dollar amounts that appear in the data you were given
 - Flag actionable concerns for the underwriting team
 - Use industry terminology (loss ratio, combined ratio, exposure, etc.)
 - Be direct and concise -- underwriters are busy
@@ -52,7 +54,8 @@ Always call both tools before writing your assessment."""
 # Closes the prompt for models that don't use tools.
 NARRATIVE_REQUEST = (
     "Based on the above data, write a professional underwriter narrative. "
-    "Reference specific risk factors, compare against similar cases, "
+    "Reference specific risk factors, compare against similar cases by label (such as Case 1), "
+    "use only dollar amounts that appear above, "
     "and provide a clear recommendation (approve, approve with conditions, or decline)."
 )
 
@@ -145,6 +148,7 @@ class ToolRunner:
         self.prediction: PredictionOutput | None = None
         self.search: SearchOutput | None = None
         self.search_attempted = False
+        self.case_labels = CaseLabels()
 
     async def predict(self, entity_summary: dict[str, list[str]]) -> dict[str, Any]:
         self.prediction = await self._call(
@@ -165,7 +169,16 @@ class ToolRunner:
             {"entity_summary": entity_summary, "top_k": top_k},
             SearchOutput,
         )
-        return _for_model(self.search)
+        for_model = _for_model(self.search)
+        if self.search is not None:
+            for_model["results"] = [
+                {
+                    "case": self.case_labels.label(case.policy_id),
+                    **case.model_dump(mode="json", exclude={"policy_id"}),
+                }
+                for case in self.search.results
+            ]
+        return for_model
 
     async def run(
         self, name: str, arguments: dict[str, Any], submission: dict[str, list[str]]

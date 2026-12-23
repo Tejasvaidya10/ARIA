@@ -389,7 +389,9 @@ python -m scripts.index_edgar
 
 ### Narratives
 
-`make evals` sends 24 fixed submissions through the live pipeline on Ollama and checks each narrative: it has a recommendation, it states the same tier as the model, and every case number and dollar amount it cites exists in the input, the score or the retrieved cases.
+`make evals` sends 24 fixed submissions through the live pipeline on Ollama and checks each narrative: it has a recommendation, it states the same tier as the model, and every case number and dollar amount it cites exists in the input, the score or the retrieved cases. The model sees retrieved cases as Case 1, Case 2 and so on, and code puts the real IDs back, because small models misspell them. A label that matches no case fails the check.
+
+Without a local index, as in CI, the run replays stored search results. Those match what live search returns, except that the property policies in them are invented (IDs from 900001), because the fund's data isn't stored here.
 
 On `llama3.2:3b`, 20 of 24 passed (83%). That run used the previous risk model and six motor cases that are now public property cases, so it is due a re-run. Every narrative had the right structure and stated the model's tier. The four failures were a miscopied case ID or a dollar amount that isn't in the evidence, which is what the check is for. Full reports are in [evals/reports](evals/reports).
 

@@ -46,7 +46,7 @@ async def run_synthesis(
         text = await provider.write_narrative(
             request.entity_summary, request.full_text, tools, deadline
         )
-        narrative = NarrativeOutput(text=text).text
+        narrative = NarrativeOutput(text=tools.case_labels.restore(text)).text
     except LLMCallError as exc:
         reasons.append(f"llm_{exc.reason}")
     except ValidationError:
