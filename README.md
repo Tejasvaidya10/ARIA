@@ -22,6 +22,16 @@ It runs the way a production system should: every request is traced, SLOs have a
 
 ## Screenshots
 
+### Dashboard During an LLM Outage
+The LLM was stopped for 100 seconds. The error rate stays at zero while the degraded share rises and falls.
+
+![Grafana dashboard](docs/screenshots/grafana.png)
+
+### One Submission, Traced Through Every Service
+Taken with the 2 second stand-in LLM used for load tests.
+
+![Jaeger trace](docs/screenshots/trace.png)
+
 ### Landing Page
 ![Landing Page](docs/screenshots/landing.png)
 
@@ -121,7 +131,7 @@ git clone https://github.com/Tejasvaidya10/ARIA.git && cd ARIA && cp .env.exampl
 docker compose up -d --build
 ```
 
-The first build downloads about 2 GB of Python packages. Once `docker compose ps` shows the services as healthy, send the sample PDF through:
+The first run downloads a few GB of images and packages. With the base images and the model already on the machine, a clean clone went from build to first answer in about 2 minutes on an M4. Once `docker compose ps` shows the services as healthy, send the sample PDF through:
 
 ```bash
 scripts/demo.sh
@@ -158,7 +168,7 @@ The LLM in these tests is a stand-in that answers in 2 seconds, so the numbers s
 
 ### Normal speed and cost
 
-On `llama3.2:3b` on a fanless Apple M4 with 16 GB, one user, a full answer takes 17 to 24 seconds at the median, depending on how warm the Mac is. The slowest of 7 requests on the current code took 30 seconds. These are small samples, and nearly all of the time is the local model writing.
+On `llama3.2:3b` on a fanless Apple M4 with 16 GB, one user, a full answer takes about 20 seconds at the median. The slowest of 7 requests took 30 seconds, after the Mac had warmed up. That is a small sample, and nearly all of the time is the local model writing. [docs/slo.md](docs/slo.md) compares it with the original code.
 
 Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $0.012 per request at Claude Sonnet 4.6 list prices. That is an estimate, not a bill.
 
