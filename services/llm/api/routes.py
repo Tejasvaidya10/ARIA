@@ -9,7 +9,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from services.llm.api.dependencies import get_http_client, get_provider, get_settings
-from services.llm.config import LLMSettings
+from services.llm.config import LLMSettings, configured_rate_limit
 from services.llm.core.schemas import SynthesisRequest
 from services.llm.services import audit
 from services.llm.services.hallucination import detect_hallucinations
@@ -34,7 +34,7 @@ _hallucination_confidence = Histogram(
 
 
 @router.post("/synthesize", response_model=SubmissionAnalysis)
-@limiter.limit("10/minute")
+@limiter.limit(configured_rate_limit)
 async def synthesize(
     request: Request,
     body: SynthesisRequest,

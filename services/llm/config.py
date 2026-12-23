@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from pydantic_settings import SettingsConfigDict
 
 from services.shared.config import BaseServiceSettings
@@ -32,3 +34,9 @@ class LLMSettings(BaseServiceSettings):
     request_timeout: float = 30.0
     enable_hallucination_check: bool = False
     audit_log_path: str = "data/audit/audit_trail.jsonl"
+
+
+@lru_cache
+def configured_rate_limit() -> str:
+    """slowapi calls this without a request, so it can't go through app.state."""
+    return LLMSettings().rate_limit
