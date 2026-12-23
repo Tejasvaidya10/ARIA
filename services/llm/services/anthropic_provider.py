@@ -69,7 +69,8 @@ class AnthropicProvider:
                 if not isinstance(block, ToolUseBlock):
                     continue
                 await logger.ainfo("executing_tool", tool=block.name, round=round_num)
-                result = await tools.run(block.name, dict(block.input))  # type: ignore[call-overload]
+                arguments: dict[str, Any] = dict(block.input)  # type: ignore[call-overload]
+                result = await tools.run(block.name, arguments, entity_summary)
                 if block.name == "get_risk_prediction":
                     tools.require_prediction()
                 results.append(

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -52,9 +53,11 @@ class Downstream(httpx.AsyncBaseTransport):
             ),
         }
         self.calls: list[str] = []
+        self.bodies: list[Any] = []
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request.url.path)
+        self.bodies.append(json.loads(request.content))
         reply = self.replies[request.url.path]()
         if isinstance(reply, Exception):
             raise reply

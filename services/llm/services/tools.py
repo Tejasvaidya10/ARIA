@@ -167,13 +167,19 @@ class ToolRunner:
         )
         return _for_model(self.search)
 
-    async def run(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Run a tool call the model asked for."""
-        entities = arguments.get("entity_summary", {})
+    async def run(
+        self, name: str, arguments: dict[str, Any], submission: dict[str, list[str]]
+    ) -> dict[str, Any]:
+        """Run a tool call the model asked for.
+
+        The score always uses the submission itself, so a mistake in the model's
+        copy of it can't change the result.
+        """
         if name == "get_risk_prediction":
-            return await self.predict(entities)
+            return await self.predict(submission)
         if name == "get_similar_cases":
-            return await self.find_similar(entities, arguments.get("top_k", 5))
+            query = arguments.get("entity_summary") or submission
+            return await self.find_similar(query, arguments.get("top_k", 5))
         return {"error": f"Unknown tool: {name}"}
 
     def require_prediction(self) -> PredictionOutput:

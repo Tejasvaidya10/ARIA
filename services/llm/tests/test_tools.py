@@ -94,6 +94,18 @@ async def test_hanging_tool_stops_at_the_budget(settings: LLMSettings) -> None:
 
 
 async def test_unknown_tool_returns_error(downstream: Downstream, settings: LLMSettings) -> None:
-    result = await make_runner(downstream, settings).run("nonexistent_tool", {})
+    result = await make_runner(downstream, settings).run("nonexistent_tool", {}, {})
     assert "error" in result
     assert downstream.calls == []
+
+
+@pytest.mark.parametrize(
+    "arguments", [{}, {"entity_summary": "fire"}, {"entity_summary": {"PERIL": ["flood"]}}]
+)
+async def test_score_uses_the_submission_not_the_models_copy(
+    downstream: Downstream, settings: LLMSettings, arguments: dict[str, object]
+) -> None:
+    await make_runner(downstream, settings).run(
+        "get_risk_prediction", arguments, {"PERIL": ["fire"]}
+    )
+    assert downstream.bodies == [{"submission_id": "sub-1", "entity_summary": {"PERIL": ["fire"]}}]
