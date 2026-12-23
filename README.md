@@ -38,13 +38,13 @@ Taken with the 2 second stand-in LLM used for load tests.
 ### Upload Dashboard
 ![Upload Dashboard](docs/screenshots/upload.png)
 
-### Risk Analysis (Live Pipeline)
+### Risk Analysis (Demo Submission)
 ![Risk Analysis](docs/screenshots/analysis.png)
 
 ### Submission Evaluation Modal
 ![Evaluation Modal](docs/screenshots/eval-modal.png)
 
-### Pipeline Evaluation (20 Cases)
+### Risk Model Evaluation
 ![Pipeline Evaluation](docs/screenshots/eval-page.png)
 
 ---
@@ -105,7 +105,7 @@ Four FastAPI microservices orchestrated by Docker Compose:
 | Service    | Port | Purpose                                  | Stack                          |
 |------------|------|------------------------------------------|--------------------------------|
 | ingestion  | 8000 | PDF text extraction and entity recognition | PySpark, spaCy (rule-based NER)    |
-| prediction | 8001 | Risk tier classification and explainability | XGBoost, SHAP (28 features)    |
+| prediction | 8001 | Risk tier classification and explainability | XGBoost, SHAP (3 inputs)       |
 | rag        | 8002 | Similar case retrieval                   | FAISS IndexFlatIP, all-MiniLM-L6-v2 |
 | llm        | 8003 | Orchestration and narrative generation   | Claude (tool-use) / Ollama     |
 
@@ -143,7 +143,7 @@ scripts/demo.sh
 | Traces | http://localhost:16686 |
 | Alerts | http://localhost:9090/alerts |
 
-A fresh clone has no historical cases, because the index is built from data that isn't in the repo. Answers work but list no similar cases. To index the SEC filings that are included, follow [FAISS index](#faiss-index).
+A fresh clone has no historical cases, because the index is built from data that isn't in the repo. Answers work but list no similar cases. To download the data and build the index, follow [FAISS index](#faiss-index).
 
 ---
 
@@ -185,25 +185,25 @@ Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $
   - `MONEY` (dollar amounts)
   - `COVERAGE_TYPE` (general liability, umbrella, property)
   - `PROPERTY_TYPE` (warehouse, commercial, residential)
-  - `VEHICLE`, `INJURY`, `POLICY_NUMBER`, `DATE`, `ORG`, `GPE`, `CARDINAL`
+  - `POLICY_NUMBER`, `DATE`, `ORG`, `GPE`, `CARDINAL`
+- Reads the three facts the risk model needs from the text: `INSURED_VALUE`, `DEDUCTIBLE` and `CLAIM_HISTORY`. A fact the document doesn't state is left out, not guessed
 - Outputs an `entity_summary` dict used by all downstream stages
 
 ### Stage 2: Prediction (XGBoost + SHAP)
 
-- Consumes the `entity_summary` and extracts 28 numerical features
-- Runs an XGBoost classifier trained on severity-based risk tiers (LOW / MODERATE / HIGH / CRITICAL)
+- Reads insured value, deductible and prior claims per year from the `entity_summary`
+- Predicts the chance of a building or contents claim within a year, and turns it into a tier: LOW below 25%, MODERATE below 50%, HIGH below 75%, CRITICAL above
 - Produces:
-  - `risk_tier` -- ordinal classification
-  - `risk_probability` -- probability of a severe claim
-  - `predicted_claim_amount` -- dollar estimate
-  - `key_risk_factors` -- top 5 SHAP values with direction (increases/decreases risk)
+  - `risk_tier` and `risk_probability`
+  - `predicted_claim_amount` -- typical cost of the year's claims if there are any
+  - `key_risk_factors` -- SHAP values with direction (increases/decreases risk), only for facts the submission states
 - Training and inference share one `extract_features()` function
 
 ### Stage 3: RAG (FAISS Vector Search)
 
 - Encodes the entity summary into a 384-dim vector using `all-MiniLM-L6-v2`
-- Searches a FAISS IndexFlatIP index containing 2,126 vectors:
-  - Kaggle insurance claims (IDs 0-9999)
+- Searches a FAISS IndexFlatIP index containing 2,101 vectors:
+  - 975 past policies from the Wisconsin property fund, with what happened to each (IDs 0-9999)
   - SEC EDGAR 10-K filings from 6 large insurers (IDs 10000+)
 - Returns top-k similar cases with similarity scores
 - Sub-50ms latency at current index size
@@ -275,16 +275,17 @@ ARIA/
 |   |-- assets/           # Brand assets
 |
 |-- scripts/
-|   |-- train_xgboost.py      # Train model on Kaggle data
-|   |-- build_case_index.py   # Build FAISS index from Kaggle claims
+|   |-- train_xgboost.py      # Train on the Wisconsin property fund
+|   |-- property_fund.py      # Download and read the property fund data
+|   |-- build_case_index.py   # Build FAISS index of past policies
 |   |-- download_edgar.py     # Download SEC EDGAR 10-K filings
 |   |-- index_edgar.py        # Chunk + index EDGAR filings into FAISS
-|   |-- eval_pipeline.py      # 20-case stratified evaluation
+|   |-- eval_pipeline.py      # Risk model and pipeline checks on held-out policies
 |   |-- check.sh              # Lint, types and all tests, side by side
 |   |-- demo.sh               # Send the sample PDF through the running stack
 |
 |-- data/
-|   |-- raw/              # insurance_claims.csv (Kaggle)
+|   |-- raw/              # property fund data (downloaded, gitignored)
 |   |-- edgar/            # SEC EDGAR 10-K text files
 |   |-- faiss/            # FAISS index files (gitignored)
 |   |-- eval/             # eval_report.json
@@ -357,29 +358,30 @@ The frontend is deployed on Vercel with the root directory set to `frontend/app`
 ### XGBoost risk classifier
 
 ```bash
-# Train on Kaggle insurance claims data
-python scripts/train_xgboost.py
+python -m scripts.train_xgboost
 ```
 
-- Uses `data/raw/insurance_claims.csv` as training data
-- Target variable: `incident_severity` mapped to risk tiers (LOW / MODERATE / HIGH / CRITICAL)
-- Extracts 28 features from entity summaries using `extract_features()`
+- Downloads the [Wisconsin property fund data](#data-sources) on first use and checks its hash. The file is never committed
+- Predicts whether a policy has a building or contents claim in a year, from what was known beforehand
+- Keeps one policyholder in five out of training, with all its years, so scores are for policyholders the model never saw
+- Trains on extra copies with facts blanked at random, because real submissions leave things out
+- Risk can only rise with insured value and past claims, and only fall with a higher deductible
 - Outputs model artifacts to `models/`
 
 ### FAISS index
 
 ```bash
-# Optional, needs the Kaggle file: build index from Kaggle claims
-python scripts/build_case_index.py
+# Past policies (downloads the data on first use)
+python -m scripts.build_case_index
 
 # Download and index SEC EDGAR filings
-python scripts/download_edgar.py
-python scripts/index_edgar.py
+python -m scripts.download_edgar
+python -m scripts.index_edgar
 ```
 
-- Kaggle cases indexed with IDs 0-9999
+- One case per policyholder, without the held-out ones, indexed with IDs 0-9999
 - EDGAR cases offset by 10000 to avoid ID collisions
-- Final index: 2,126 vectors, 384 dimensions (all-MiniLM-L6-v2)
+- Final index: 2,101 vectors, 384 dimensions (all-MiniLM-L6-v2)
 
 ---
 
@@ -389,63 +391,50 @@ python scripts/index_edgar.py
 
 `make evals` sends 24 fixed submissions through the live pipeline on Ollama and checks each narrative: it has a recommendation, it states the same tier as the model, and every case number and dollar amount it cites exists in the input, the score or the retrieved cases.
 
-On `llama3.2:3b`, 20 of 24 pass (83%). Every narrative had the right structure and stated the model's tier. The four failures were a miscopied case ID or a dollar amount that isn't in the evidence, which is what the check is for. Full reports are in [evals/reports](evals/reports).
+On `llama3.2:3b`, 20 of 24 passed (83%). That run used the previous risk model and six motor cases that are now public property cases, so it is due a re-run. Every narrative had the right structure and stated the model's tier. The four failures were a miscopied case ID or a dollar amount that isn't in the evidence, which is what the check is for. Full reports are in [evals/reports](evals/reports).
 
-To confirm the evals catch a bad prompt, the same 8 cases were run with [a deliberately weak one](evals/weak_prompt.txt): 0 of 8 passed, against 8 of 8 with the real prompt. CI runs those 8 cases when the LLM service or the evals change, and fails below 60%.
+To confirm the evals catch a bad prompt, 8 cases were run with [a deliberately weak one](evals/weak_prompt.txt): 0 of 8 passed, against 8 of 8 with the real prompt. CI runs those 8 cases when the LLM service or the evals change, and fails below 60%.
 
 ### Risk model
 
-`scripts/eval_pipeline.py` runs 20 stratified claims (5 per severity tier, seed=42) through scoring and retrieval.
-
-### Run evaluation
+`scripts/eval_pipeline.py` scores every policy held out from training. It then sends 20 of them, five per tier, through scoring and retrieval to check that results repeat, that each reason is a real model input, and that similar cases come back.
 
 ```bash
 # Direct mode (no Docker needed)
-python scripts/eval_pipeline.py
+python -m scripts.eval_pipeline
 
-# Against running Docker services
-python scripts/eval_pipeline.py --live
-
-# Include LLM narrative + hallucination detection
-python scripts/eval_pipeline.py --include-llm
+# Send the 20 through running Docker services
+python -m scripts.eval_pipeline --live
 ```
-
-### Checks per case
-
-| Check             | What it validates                                              |
-|-------------------|---------------------------------------------------------------|
-| tier_match        | Predicted risk tier matches expected tier                      |
-| tier_adjacent     | Predicted tier within 1 ordinal step of expected               |
-| claim_reasonable  | Predicted claim > 0, ratio to actual between 0.05x-20x        |
-| shap_grounded     | All SHAP factor names exist in valid feature list              |
-| rag_has_results   | At least 1 FAISS result with similarity > 0                    |
-| rag_type_match    | Retrieved case contains same incident type keyword             |
-| consistency       | Re-running same case produces identical results                |
 
 ### Current results
 
-The honest measure of the risk model is the 20% of claims it never saw in training:
+1,137 policy years from 252 policyholders the model never saw:
 
-| Metric (200 held-out claims) | Value |
-|---|---|
-| AUC, severe or not | 0.61 |
-| Tier exact match | 31% |
-| Tier within one step | 75% |
+| Tier | Policies | Predicted to have a claim | Had a claim |
+|---|---|---|---|
+| LOW | 671 | 12% | 13% |
+| MODERATE | 297 | 35% | 37% |
+| HIGH | 103 | 61% | 65% |
+| CRITICAL | 66 | 89% | 91% |
 
-That is weak. The features describe a submission's wording more than the accident, and the model fits its training data far better than new claims. Treat its scores as a demonstration of the pipeline, not as underwriting advice.
+AUC is 0.81 on this group and 0.79 on average over five different splits (0.76 to 0.81). Much of that comes from size: insured value alone gives about 0.73, because an insurer of forty buildings sees more claims than one of a single hall.
 
-The 20-case report behind the dashboard shows higher numbers (55% exact, 100% within one step), but 17 of those 20 claims were in the training data.
+Claim cost is much harder. 60% of predictions land within three times the amount paid.
+
+The model this replaced was trained on 1,000 motor claims and scored 0.61 on claims it hadn't seen. It answered a different question, severe or minor, so the two numbers aren't directly comparable.
 
 ---
 
 ## Key Design Decisions
 
-- **Severity-based ML target**: `incident_severity` mapped to ordinal risk tiers, not raw dollar amounts
-- **No target leakage**: `CLAIM_STATUS` excluded from entity summaries to prevent data leakage
+- **Tiers are probabilities**: each tier is a range of claim probability, checked against what really happened
+- **No target leakage**: the model only sees what was known before the policy year, and policyholders never appear in both training and test data
+- **Few inputs**: fire protection class and alarm credit were tried and added nothing on unseen policyholders
 - **Provider protocol pattern**: Common interface for `AnthropicProvider` and `OllamaProvider`, switchable via env var
 - **Tool-use orchestration**: LLM service calls prediction and RAG as tools rather than chaining HTTP calls
 - **FAISS IndexFlatIP**: Inner-product similarity on normalized vectors, exact search at current scale
-- **EDGAR ID offset**: Case IDs from EDGAR filings start at 10000 to avoid collisions with Kaggle case IDs
+- **EDGAR ID offset**: Case IDs from EDGAR filings start at 10000 to avoid collisions with property fund cases
 - **PySpark environment**: `PYSPARK_PYTHON` set to `sys.executable` before SparkSession creation
 
 ### Frontend submission evaluation
@@ -483,6 +472,8 @@ Upload a PDF for entity extraction.
   "entity_summary": {
     "PERIL": ["fire", "flood"],
     "MONEY": ["$1,200,000"],
+    "INSURED_VALUE": ["$1,200,000"],
+    "CLAIM_HISTORY": ["3 claims in 5 years, $144,500 total"],
     "ORG": ["Acme Corp"]
   },
   "processing_time_ms": 142
@@ -509,16 +500,16 @@ Run prediction + RAG + narrative generation.
 {
   "submission_id": "uuid",
   "risk_tier": "HIGH",
-  "risk_probability": 0.7274,
-  "predicted_claim_amount": 82991,
+  "risk_probability": 0.6218,
+  "predicted_claim_amount": 11740,
   "key_risk_factors": [
-    { "name": "Highest monetary value", "shap_value": 0.921, "direction": "increases_risk" }
+    { "name": "Insured value", "shap_value": 0.979, "direction": "increases_risk" }
   ],
   "underwriter_narrative": "## Risk Assessment Summary\n...",
   "similar_cases": [
-    { "policy_id": "PLY-2023-00847", "similarity_score": 0.92, "summary": "..." }
+    { "policy_id": "EDGAR-TRAVELERS-0912", "similarity_score": 0.5993, "summary": "..." }
   ],
-  "confidence_score": 0.657,
+  "confidence_score": 0.2435,
   "processing_time_ms": 2603,
   "degraded": false,
   "degraded_reasons": []
@@ -537,7 +528,7 @@ Run prediction + RAG + narrative generation.
 
 ## Data Sources
 
-- **Kaggle**: [Auto Insurance Claims Dataset](https://www.kaggle.com/datasets) at `data/raw/insurance_claims.csv`
+- **Wisconsin Local Government Property Insurance Fund**: 5,639 real policy years, 2006 to 2010, for cities, counties, schools and other local bodies. Published with the open textbook [Loss Data Analytics](https://openacttexts.github.io/LDAVer2) (CC BY 4.0) by the Open Actuarial Textbooks project. `scripts/property_fund.py` downloads it to `data/raw/`, and it isn't stored in this repo
 - **SEC EDGAR**: 10-K annual filings from 6 major insurers:
   - AIG, Travelers, Allstate, Progressive, Hartford, Markel
 
@@ -604,7 +595,10 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 - Costs are estimates from Claude Sonnet 4.6 list prices. Ollama itself costs nothing.
 - A local 3B model's speed says nothing about how fast hosted Claude would be.
 - The failure tests use a canned LLM reply so there is enough traffic to measure. They show how ARIA handles faults, not model speed.
-- The risk model is weak on claims it hasn't seen (AUC 0.61).
+- The risk model learned from Wisconsin local governments, not private businesses, and from 2006 to 2010. Read scores for other kinds of property as a demonstration, not underwriting advice.
+- It covers building and contents claims only. A liability, cyber or motor submission gets the average score, about 30%, with no reasons listed. So does any submission whose value, deductible and claim history can't be read.
+- Small insureds with repeated claims still score LOW, because few such policies in the fund went on to claim.
+- Similar cases are matched on wording, so their insured values can be far from the submission's.
 
 ---
 
@@ -612,9 +606,9 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 
 Actively developed. Next up:
 
-- [ ] Improve the risk model: incident type isn't a feature yet, and typed PDFs rarely fill the injury and incident-detail ones
+- [ ] Match similar cases on numbers such as insured value, not only on wording
+- [ ] Re-run the narrative evals on the new risk model
 - [ ] CD pipeline: build + push service images, deploy to cloud target
-- [ ] Calibrate tier probabilities (currently raw softmax outputs)
 
 ---
 
