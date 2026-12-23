@@ -25,6 +25,19 @@ async def test_valid_output_is_kept(downstream: Downstream, settings: LLMSetting
     assert downstream.calls == ["/predict"]
 
 
+async def test_model_is_told_when_a_score_has_no_factors(
+    downstream: Downstream, settings: LLMSettings
+) -> None:
+    tools = make_runner(downstream, settings)
+    assert "note" not in await tools.predict({})
+
+    average = {**PREDICTION, "key_risk_factors": []}
+    downstream.replies["/predict"] = lambda: httpx.Response(200, json=average)
+    for_model = await tools.predict({})
+    assert "This score is valid" in for_model["note"]
+    assert "is_fallback" not in for_model
+
+
 @pytest.mark.parametrize(
     "failure", [httpx.Response(503), httpx.ConnectError("down"), httpx.ReadTimeout("slow")]
 )

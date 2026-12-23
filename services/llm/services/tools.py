@@ -37,16 +37,16 @@ everything into a professional underwriter narrative.
 Guidelines for the narrative:
 - Reference specific risk factors and their SHAP-based explanations
 - Compare against similar historical cases when available, citing them by the label they come with
-- Only use dollar amounts that appear in the data you were given
+- Copy every dollar amount from the data you were given. Never add your own, such as a threshold, \
+an estimate or a suggested deductible. To suggest a change, say higher or lower without a figure
+- Don't estimate loss ratios or combined ratios, the data doesn't include them
 - Flag actionable concerns for the underwriting team
-- Use industry terminology (loss ratio, combined ratio, exposure, etc.)
+- Use standard underwriting terms
 - Be direct and concise -- underwriters are busy
-- Include a recommendation: approve, approve with conditions, or decline
+- Always include a recommendation, even when information is missing: approve, approve with conditions, or decline
 - Do not use emojis anywhere in the narrative
 - Use plain markdown headers (##, ###) without any emoji prefixes
 
-If a tool returns is_fallback: true, that service was unavailable. \
-Explicitly note the missing data in your narrative. \
 Do not fabricate risk scores, SHAP factors, or similar cases.
 
 Always call both tools before writing your assessment."""
@@ -55,9 +55,20 @@ Always call both tools before writing your assessment."""
 NARRATIVE_REQUEST = (
     "Based on the above data, write a professional underwriter narrative. "
     "Reference specific risk factors, compare against the similar cases listed above by their labels, "
-    "use only dollar amounts that appear above, "
+    "use only dollar amounts that appear above and never suggest or assume one of your own, "
     "and provide a clear recommendation (approve, approve with conditions, or decline)."
 )
+
+# Notes go with the result they explain. Told about a case that doesn't apply,
+# small models tend to report it anyway.
+UNAVAILABLE_NOTE = "This service was unavailable. Say in the narrative that this data is missing."
+NO_FACTORS_NOTE = (
+    "This score is valid and scoring worked. The submission states no insured value, deductible "
+    "or claim history, so it got the average score and has no individual risk factors. "
+    "Say that, list those facts as information to request, and still recommend approve, "
+    "approve with conditions, or decline."
+)
+NO_CASES_NOTE = "No similar cases were found, so don't cite any."
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -157,7 +168,10 @@ class ToolRunner:
             {"submission_id": self.submission_id, "entity_summary": entity_summary},
             PredictionOutput,
         )
-        return _for_model(self.prediction)
+        for_model = _for_model(self.prediction)
+        if self.prediction is not None and not self.prediction.key_risk_factors:
+            for_model["note"] = NO_FACTORS_NOTE
+        return for_model
 
     async def find_similar(
         self, entity_summary: dict[str, list[str]], top_k: int = 5
@@ -179,7 +193,7 @@ class ToolRunner:
                 for case in self.search.results
             ]
             if not self.search.results:
-                for_model["note"] = "No similar cases were found, so don't cite any."
+                for_model["note"] = NO_CASES_NOTE
         return for_model
 
     async def run(
@@ -260,7 +274,7 @@ class ToolRunner:
 
 def _for_model(output: BaseModel | None) -> dict[str, Any]:
     if output is None:
-        return {"is_fallback": True, "error": "service unavailable"}
+        return {"is_fallback": True, "error": "service unavailable", "note": UNAVAILABLE_NOTE}
     return output.model_dump(mode="json")
 
 

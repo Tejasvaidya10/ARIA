@@ -14,7 +14,7 @@ It runs the way a production system should: every request is traced, SLOs have a
 - **Never invents a score**: if the risk model is unavailable, the API returns an error instead of a default
 - **Traced end to end**: OpenTelemetry spans across all four services, including every LLM and tool call, with no applicant data in them
 - **SLOs and alerts**: latency, errors, degraded answers and estimated cost, each with a [runbook](docs/runbook.md) entry
-- **Live narrative evals**: 24 cases check that what the model writes matches the score and cites only real cases and amounts
+- **Live narrative evals**: 24 cases check that what the model writes matches the score and uses only case labels and dollar amounts it was given
 - **Swappable LLM**: Claude with tool-use, or Ollama, behind one interface
 - **Infrastructure as code**: API Gateway, Lambda, S3 and IAM in Terraform, applied to LocalStack in CI
 
@@ -391,6 +391,8 @@ python -m scripts.index_edgar
 
 `make evals` sends 24 fixed submissions through the live pipeline on Ollama and checks each narrative: it has a recommendation, it states the same tier as the model, and every case number and dollar amount it cites exists in the input, the score or the retrieved cases. The model sees retrieved cases as Case 1, Case 2 and so on, and code puts the real IDs back, because small models misspell them. A label that matches no case fails the check.
 
+Two things these checks don't cover. Since code writes the IDs, they can't show that the model picked the right case. They also don't compare what the narrative says about a case with that case's record, so a real case can be cited with a wrong detail.
+
 Without a local index, as in CI, the run replays stored search results. Those match what live search returns, except that the property policies in them are invented (IDs from 900001), because the fund's data isn't stored here.
 
 On `llama3.2:3b`, 20 of 24 passed (83%). That run used the previous risk model and six motor cases that are now public property cases, so it is due a re-run. Every narrative had the right structure and stated the model's tier. The four failures were a miscopied case ID or a dollar amount that isn't in the evidence, which is what the check is for. Full reports are in [evals/reports](evals/reports).
@@ -598,7 +600,7 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 - A local 3B model's speed says nothing about how fast hosted Claude would be.
 - The failure tests use a canned LLM reply so there is enough traffic to measure. They show how ARIA handles faults, not model speed.
 - The risk model learned from Wisconsin local governments, not private businesses, and from 2006 to 2010. Read scores for other kinds of property as a demonstration, not underwriting advice.
-- It covers building and contents claims only. A liability, cyber or motor submission gets the average score, about 30%, with no reasons listed. So does any submission whose value, deductible and claim history can't be read.
+- It covers building and contents claims only. A liability, cyber or motor submission gets the average score, about 30%, with no reasons listed. So does any submission whose value, deductible and claim history can't be read. The model writing the narrative is told to say so and to list the missing facts.
 - Small insureds with repeated claims still score LOW, because few such policies in the fund went on to claim.
 - Similar cases are matched on wording, so their insured values can be far from the submission's.
 
@@ -608,6 +610,7 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 
 Actively developed. Next up:
 
+- [ ] Check what narratives say about each cited case against that case's record
 - [ ] Match similar cases on numbers such as insured value, not only on wording
 - [ ] Re-run the narrative evals on the new risk model
 - [ ] CD pipeline: build + push service images, deploy to cloud target
