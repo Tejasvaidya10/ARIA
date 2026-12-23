@@ -1,0 +1,16 @@
+{
+  "before": {
+    "requests": 7,
+    "valid": 6,
+    "degraded": 0,
+    "p50_s": 24.4,
+    "max_s": 32.4
+  },
+  "after": {
+    "requests": 7,
+    "valid": 7,
+    "degraded": 1,
+    "p50_s": 19.8,
+    "max_s": 30.2
+  }
+}

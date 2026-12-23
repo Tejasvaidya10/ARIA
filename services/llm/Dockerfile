@@ -6,12 +6,13 @@ RUN apt-get update && \
 
 WORKDIR /app
 
+COPY services/llm/requirements.txt services/llm/requirements.txt
+RUN pip install --no-cache-dir -r services/llm/requirements.txt
+
 COPY services/__init__.py services/__init__.py
 COPY services/shared/ services/shared/
 COPY services/llm/ services/llm/
 COPY pyproject.toml .
-
-RUN pip install --no-cache-dir -r services/llm/requirements.txt
 
 EXPOSE 8003
 

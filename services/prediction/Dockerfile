@@ -6,13 +6,14 @@ RUN apt-get update && \
 
 WORKDIR /app
 
+COPY services/prediction/requirements.txt services/prediction/requirements.txt
+RUN pip install --no-cache-dir -r services/prediction/requirements.txt
+
 COPY services/__init__.py services/__init__.py
 COPY services/shared/ services/shared/
 COPY services/prediction/ services/prediction/
 COPY models/ models/
 COPY pyproject.toml .
-
-RUN pip install --no-cache-dir -r services/prediction/requirements.txt
 
 EXPOSE 8001
 

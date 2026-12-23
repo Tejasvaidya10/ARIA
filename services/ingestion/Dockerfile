@@ -7,13 +7,14 @@ RUN apt-get update && \
 
 WORKDIR /app
 
+COPY services/ingestion/requirements.txt services/ingestion/requirements.txt
+RUN pip install --no-cache-dir -r services/ingestion/requirements.txt && \
+    python -m spacy download en_core_web_sm
+
 COPY services/__init__.py services/__init__.py
 COPY services/shared/ services/shared/
 COPY services/ingestion/ services/ingestion/
 COPY pyproject.toml .
-
-RUN pip install --no-cache-dir -r services/ingestion/requirements.txt && \
-    python -m spacy download en_core_web_sm
 
 EXPOSE 8000
 

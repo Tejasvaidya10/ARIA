@@ -7,7 +7,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from services.rag.api.dependencies import get_embedding_model, get_index_manager, get_settings
-from services.rag.config import RAGSettings
+from services.rag.config import RAGSettings, configured_rate_limit
 from services.rag.core.schemas import SearchRequest, SearchResponse
 from services.rag.services.embedder import embed_text, entities_to_text
 from services.rag.services.index_manager import FAISSIndexManager
@@ -43,7 +43,7 @@ def _run_search(
 
 
 @router.post("/search", response_model=SearchResponse)
-@limiter.limit("30/minute")
+@limiter.limit(configured_rate_limit)
 async def search_similar_cases(
     request: Request,
     body: SearchRequest,

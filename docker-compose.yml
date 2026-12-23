@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: services/ingestion/Dockerfile
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8000:8000"
     env_file: .env
@@ -25,6 +27,8 @@ services:
     build:
       context: .
       dockerfile: services/prediction/Dockerfile
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8001:8001"
     env_file: .env
@@ -47,6 +51,8 @@ services:
     build:
       context: .
       dockerfile: services/rag/Dockerfile
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8002:8002"
     env_file: .env
@@ -75,6 +81,8 @@ services:
       - "8003:8003"
     env_file: .env
     environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       LLM_PREDICTION_SERVICE_URL: http://prediction:8001
       LLM_RAG_SERVICE_URL: http://rag:8002
       LLM_OLLAMA_BASE_URL: http://host.docker.internal:11434
@@ -98,12 +106,33 @@ services:
           cpus: "0.1"
           memory: 128M
 
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0
+    command: ["--config=/etc/otel-collector.yaml"]
+    volumes:
+      - ./monitoring/otel-collector.yaml:/etc/otel-collector.yaml:ro
+    depends_on:
+      - jaeger
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
   prometheus:
     image: prom/prometheus:v2.51.0
     ports:
       - "9090:9090"
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus:/etc/prometheus:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'

@@ -1,118 +1,111 @@
-from unittest.mock import AsyncMock, MagicMock
+import asyncio
+import time
 
 import httpx
 import pytest
 
 from services.llm.config import LLMSettings
-from services.llm.services.tools import execute_tool
+from services.llm.services.guardrails import Deadline
+from services.llm.services.tools import ToolRunner
+from services.llm.tests.conftest import PREDICTION, Downstream
+from services.shared.exceptions import ScoringUnavailableError
 
 
-@pytest.fixture()
-def settings() -> LLMSettings:
-    return LLMSettings()
+def make_runner(downstream: Downstream, settings: LLMSettings, budget: float = 30) -> ToolRunner:
+    client = httpx.AsyncClient(transport=downstream)
+    return ToolRunner(client, settings, Deadline(budget), "sub-1")
 
 
-async def test_execute_tool_prediction_timeout_returns_fallback(
-    monkeypatch: pytest.MonkeyPatch, settings: LLMSettings
+async def test_valid_output_is_kept(downstream: Downstream, settings: LLMSettings) -> None:
+    tools = make_runner(downstream, settings)
+    for_model = await tools.predict({"PERIL": ["fire"]})
+
+    assert for_model["risk_tier"] == "MODERATE"
+    assert tools.require_prediction().risk_probability == 0.45
+    assert downstream.calls == ["/predict"]
+
+
+@pytest.mark.parametrize(
+    "failure", [httpx.Response(503), httpx.ConnectError("down"), httpx.ReadTimeout("slow")]
+)
+async def test_temporary_failures_are_retried_then_reported(
+    downstream: Downstream, settings: LLMSettings, failure: httpx.Response | Exception
 ) -> None:
-    async def instant_sleep(_: float) -> None:
-        pass
+    downstream.replies["/search"] = lambda: failure
+    tools = make_runner(downstream, settings)
 
-    monkeypatch.setattr("asyncio.sleep", instant_sleep)
-
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
-    mock_client.post.side_effect = httpx.TimeoutException("timed out")
-
-    result = await execute_tool(
-        "get_risk_prediction",
-        {"entity_summary": {}, "submission_id": "sub-1"},
-        mock_client,
-        settings,
-    )
-
-    assert result["is_fallback"] is True
-    assert result["risk_tier"] == "MODERATE"
-    assert result["shap_factors"] == []
-    assert mock_client.post.call_count == 3
+    assert (await tools.find_similar({}))["is_fallback"] is True
+    assert tools.search is None
+    assert len(downstream.calls) == settings.tool_max_attempts
 
 
-async def test_execute_tool_rag_503_returns_fallback(
-    monkeypatch: pytest.MonkeyPatch, settings: LLMSettings
+async def test_retry_recovers(downstream: Downstream, settings: LLMSettings) -> None:
+    answers = [httpx.Response(503), httpx.Response(200, json=PREDICTION)]
+    downstream.replies["/predict"] = lambda: answers.pop(0)
+    tools = make_runner(downstream, settings)
+
+    await tools.predict({})
+    assert tools.require_prediction().risk_tier == "MODERATE"
+
+
+async def test_client_errors_are_not_retried(
+    downstream: Downstream, settings: LLMSettings
 ) -> None:
-    async def instant_sleep(_: float) -> None:
-        pass
+    downstream.replies["/predict"] = lambda: httpx.Response(404)
+    tools = make_runner(downstream, settings)
 
-    monkeypatch.setattr("asyncio.sleep", instant_sleep)
-
-    mock_response = MagicMock()
-    mock_response.status_code = 503
-
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
-    mock_client.post.side_effect = httpx.HTTPStatusError(
-        "503 Service Unavailable", request=MagicMock(), response=mock_response
-    )
-
-    result = await execute_tool(
-        "get_similar_cases",
-        {"entity_summary": {}},
-        mock_client,
-        settings,
-    )
-
-    assert result["is_fallback"] is True
-    assert result["similar_cases"] == []
-    assert mock_client.post.call_count == 3
+    await tools.predict({})
+    assert len(downstream.calls) == 1
 
 
-async def test_execute_tool_success_passes_through(settings: LLMSettings) -> None:
-    mock_response = MagicMock()
-    mock_response.raise_for_status = MagicMock()
-    mock_response.json.return_value = {"risk_tier": "HIGH", "risk_probability": 0.8}
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**PREDICTION, "risk_tier": "PURPLE"},
+        {**PREDICTION, "risk_probability": 1.7},
+        {"risk_tier": "LOW"},
+        ["not", "an", "object"],
+    ],
+)
+async def test_malformed_score_is_rejected(
+    downstream: Downstream, settings: LLMSettings, body: object
+) -> None:
+    downstream.replies["/predict"] = lambda: httpx.Response(200, json=body)
+    tools = make_runner(downstream, settings)
 
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
-    mock_client.post.return_value = mock_response
-
-    result = await execute_tool(
-        "get_risk_prediction",
-        {"entity_summary": {"PERIL": ["fire"]}, "submission_id": "sub-2"},
-        mock_client,
-        settings,
-    )
-
-    assert result["risk_tier"] == "HIGH"
-    assert "is_fallback" not in result
-    assert mock_client.post.call_count == 1
-
-
-async def test_execute_tool_404_not_retried(settings: LLMSettings) -> None:
-    mock_response = MagicMock()
-    mock_response.status_code = 404
-
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
-    mock_client.post.side_effect = httpx.HTTPStatusError(
-        "404", request=MagicMock(), response=mock_response
-    )
-
-    result = await execute_tool(
-        "get_risk_prediction",
-        {"entity_summary": {}, "submission_id": "sub-3"},
-        mock_client,
-        settings,
-    )
-
-    assert result["is_fallback"] is True
-    assert mock_client.post.call_count == 1
+    result = await tools.predict({})
+    assert "risk_tier" not in result
+    with pytest.raises(ScoringUnavailableError):
+        tools.require_prediction()
 
 
-async def test_execute_tool_unknown_tool_returns_error(settings: LLMSettings) -> None:
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
+async def test_hanging_tool_stops_at_the_budget(settings: LLMSettings) -> None:
+    class Hangs(Downstream):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(30)
+            raise AssertionError("should have been cancelled")
 
-    result = await execute_tool(
-        "nonexistent_tool",
-        {},
-        mock_client,
-        settings,
-    )
+    tools = make_runner(Hangs(), settings, budget=0.2)
+    start = time.perf_counter()
+    await tools.find_similar({})
 
+    assert tools.search is None
+    assert time.perf_counter() - start < 1
+
+
+async def test_unknown_tool_returns_error(downstream: Downstream, settings: LLMSettings) -> None:
+    result = await make_runner(downstream, settings).run("nonexistent_tool", {}, {})
     assert "error" in result
-    assert mock_client.post.call_count == 0
+    assert downstream.calls == []
+
+
+@pytest.mark.parametrize(
+    "arguments", [{}, {"entity_summary": "fire"}, {"entity_summary": {"PERIL": ["flood"]}}]
+)
+async def test_score_uses_the_submission_not_the_models_copy(
+    downstream: Downstream, settings: LLMSettings, arguments: dict[str, object]
+) -> None:
+    await make_runner(downstream, settings).run(
+        "get_risk_prediction", arguments, {"PERIL": ["fire"]}
+    )
+    assert downstream.bodies == [{"submission_id": "sub-1", "entity_summary": {"PERIL": ["fire"]}}]

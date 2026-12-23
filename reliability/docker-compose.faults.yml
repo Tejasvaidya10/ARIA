@@ -1,0 +1,69 @@
+# Overlay for load and failure tests. Always runs on Ollama: the provider is
+# forced and the Anthropic key is blanked, so a test run can never cost money.
+#
+#   docker compose -f docker-compose.yml -f reliability/docker-compose.faults.yml up -d
+services:
+  prediction:
+    image: aria-prediction:${ARIA_TAG:-latest}
+    ports: !reset []
+    environment:
+      PREDICTION_RATE_LIMIT: 100000/minute
+
+  rag:
+    image: aria-rag:${ARIA_TAG:-latest}
+    ports: !reset []
+    environment:
+      RAG_RATE_LIMIT: 100000/minute
+
+  llm:
+    image: aria-llm:${ARIA_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:${ARIA_LLM_PORT:-8003}:8003"
+    environment:
+      LLM_PROVIDER: ollama
+      LLM_ANTHROPIC_API_KEY: ""
+      LLM_ENABLE_HALLUCINATION_CHECK: "false"
+      LLM_OLLAMA_MODEL: ${ARIA_OLLAMA_MODEL:-llama3.2:3b}
+      LLM_OLLAMA_BASE_URL: http://faults:9003
+      LLM_PREDICTION_SERVICE_URL: http://faults:9001
+      LLM_RAG_SERVICE_URL: http://faults:9002
+      LLM_RATE_LIMIT: 100000/minute
+      LLM_REQUEST_TIMEOUT: ${ARIA_LLM_TIMEOUT:-45}
+    depends_on:
+      faults:
+        condition: service_healthy
+
+  faults:
+    image: aria-llm:${ARIA_TAG:-latest}
+    command: ["python", "/faults/proxy.py"]
+    environment:
+      LLM_CANNED_SECONDS: ${LLM_CANNED_SECONDS:-0}
+    ports:
+      - "127.0.0.1:${ARIA_FAULTS_PORT:-9900}:9900"
+    volumes:
+      - ./reliability/faults:/faults:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9900/faults"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 2s
+
+  k6:
+    image: grafana/k6:1.4.2
+    profiles: ["load"]
+    volumes:
+      - ./reliability/load:/load:ro
+      - ./reliability/results:/results
+    environment:
+      TARGET: http://llm:8003
+
+  # Ingestion plays no part in these tests, so nothing waits for it.
+  prometheus:
+    ports: !override
+      - "127.0.0.1:${ARIA_PROMETHEUS_PORT:-9090}:9090"
+    depends_on: !reset []
+
+networks:
+  default:
+    name: ${ARIA_NETWORK:-aria}

@@ -1,14 +1,30 @@
+import asyncio
 import json
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 import structlog
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+from opentelemetry import trace
+from opentelemetry.trace import StatusCode
+from pydantic import BaseModel, ValidationError
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_random_exponential,
+)
 
 from services.llm.config import LLMSettings
+from services.llm.core.schemas import PredictionOutput, SearchOutput
+from services.llm.services.guardrails import Deadline
+from services.llm.services.metrics import tool_calls
+from services.shared.exceptions import ScoringUnavailableError
 from services.shared.middleware import request_id_var
 
 logger = structlog.get_logger()
+tracer = trace.get_tracer(__name__)
+
+Output = TypeVar("Output", bound=BaseModel)
 
 SYSTEM_PROMPT = """You are an experienced insurance underwriting analyst at ARIA. \
 Your job is to evaluate insurance submissions and produce clear, actionable risk assessments.
@@ -24,6 +40,8 @@ Guidelines for the narrative:
 - Use industry terminology (loss ratio, combined ratio, exposure, etc.)
 - Be direct and concise -- underwriters are busy
 - Include a recommendation: approve, approve with conditions, or decline
+- Do not use emojis anywhere in the narrative
+- Use plain markdown headers (##, ###) without any emoji prefixes
 
 If a tool returns is_fallback: true, that service was unavailable. \
 Explicitly note the missing data in your narrative. \
@@ -31,19 +49,12 @@ Do not fabricate risk scores, SHAP factors, or similar cases.
 
 Always call both tools before writing your assessment."""
 
-PREDICTION_FALLBACK: dict[str, Any] = {
-    "risk_tier": "MODERATE",
-    "risk_probability": 0.5,
-    "predicted_claim": 0.0,
-    "shap_factors": [],
-    "confidence": 0.0,
-    "is_fallback": True,
-}
-
-RAG_FALLBACK: dict[str, Any] = {
-    "similar_cases": [],
-    "is_fallback": True,
-}
+# Closes the prompt for models that don't use tools.
+NARRATIVE_REQUEST = (
+    "Based on the above data, write a professional underwriter narrative. "
+    "Reference specific risk factors, compare against similar cases, "
+    "and provide a clear recommendation (approve, approve with conditions, or decline)."
+)
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -106,65 +117,136 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 
 
 def _is_retryable(exc: BaseException) -> bool:
-    if isinstance(exc, httpx.TimeoutException | httpx.ConnectError):
+    if isinstance(exc, httpx.TimeoutException | httpx.TransportError):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code >= 500
     return False
 
 
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=1, max=10),
-    retry=retry_if_exception(_is_retryable),
-    reraise=True,
-)
-async def _post_with_retry(
-    http_client: httpx.AsyncClient,
-    url: str,
-    payload: dict[str, Any],
-    headers: dict[str, str],
-) -> dict[str, Any]:
-    resp = await http_client.post(url, json=payload, headers=headers)
-    resp.raise_for_status()
-    result: dict[str, Any] = resp.json()
-    return result
+class ToolRunner:
+    """Calls the downstream services for one request and keeps what they return.
+
+    Results are validated before anything else sees them. A tool that fails is
+    reported to the model as unavailable, and its data stays None here.
+    """
+
+    def __init__(
+        self,
+        http_client: httpx.AsyncClient,
+        settings: LLMSettings,
+        deadline: Deadline,
+        submission_id: str,
+    ) -> None:
+        self.http_client = http_client
+        self.settings = settings
+        self.deadline = deadline
+        self.submission_id = submission_id
+        self.prediction: PredictionOutput | None = None
+        self.search: SearchOutput | None = None
+        self.search_attempted = False
+
+    async def predict(self, entity_summary: dict[str, list[str]]) -> dict[str, Any]:
+        self.prediction = await self._call(
+            "get_risk_prediction",
+            f"{self.settings.prediction_service_url}/predict",
+            {"submission_id": self.submission_id, "entity_summary": entity_summary},
+            PredictionOutput,
+        )
+        return _for_model(self.prediction)
+
+    async def find_similar(
+        self, entity_summary: dict[str, list[str]], top_k: int = 5
+    ) -> dict[str, Any]:
+        self.search_attempted = True
+        self.search = await self._call(
+            "get_similar_cases",
+            f"{self.settings.rag_service_url}/search",
+            {"entity_summary": entity_summary, "top_k": top_k},
+            SearchOutput,
+        )
+        return _for_model(self.search)
+
+    async def run(
+        self, name: str, arguments: dict[str, Any], submission: dict[str, list[str]]
+    ) -> dict[str, Any]:
+        """Run a tool call the model asked for.
+
+        The score always uses the submission itself, so a mistake in the model's
+        copy of it can't change the result.
+        """
+        if name == "get_risk_prediction":
+            return await self.predict(submission)
+        if name == "get_similar_cases":
+            query = arguments.get("entity_summary") or submission
+            return await self.find_similar(query, arguments.get("top_k", 5))
+        return {"error": f"Unknown tool: {name}"}
+
+    def require_prediction(self) -> PredictionOutput:
+        if self.prediction is None:
+            raise ScoringUnavailableError("Risk scoring is unavailable")
+        return self.prediction
+
+    async def _call(
+        self, tool: str, url: str, payload: dict[str, Any], schema: type[Output]
+    ) -> Output | None:
+        with tracer.start_as_current_span(
+            f"execute_tool {tool}",
+            record_exception=False,
+            set_status_on_exception=False,
+            attributes={"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool},
+        ) as span:
+            output: Output | None = None
+            status = "ok"
+            try:
+                async with asyncio.timeout(self.deadline.share(self.settings.tool_timeout)):
+                    body = await self._post(url, payload)
+                output = schema.model_validate_json(body)
+            except (TimeoutError, httpx.TimeoutException):
+                status = "timeout"
+            except httpx.HTTPError as exc:
+                status = "error"
+                await logger.aerror("tool_call_failed", tool=tool, error=str(exc))
+            except ValidationError as exc:
+                status = "invalid"
+                # field names only, the values may hold applicant data
+                fields = [".".join(map(str, e["loc"])) for e in exc.errors()]
+                await logger.aerror("tool_output_rejected", tool=tool, fields=fields)
+
+            tool_calls.labels(tool, status).inc()
+            span.set_attribute("aria.tool.status", status)
+            if status != "ok":
+                span.set_attribute("error.type", status)
+                span.set_status(StatusCode.ERROR, status)
+            return output
+
+    async def _post(self, url: str, payload: dict[str, Any]) -> bytes:
+        headers = {}
+        if req_id := request_id_var.get(""):
+            headers["X-Request-ID"] = req_id
+
+        attempts = AsyncRetrying(
+            stop=stop_after_attempt(self.settings.tool_max_attempts),
+            wait=wait_random_exponential(multiplier=0.2, max=1.0),
+            retry=retry_if_exception(_is_retryable),
+            reraise=True,
+        )
+        async for attempt in attempts:
+            with attempt:
+                resp = await self.http_client.post(
+                    url,
+                    json=payload,
+                    headers=headers,
+                    timeout=self.deadline.share(self.settings.tool_timeout / 2),
+                )
+                resp.raise_for_status()
+        return resp.content
 
 
-async def execute_tool(
-    tool_name: str,
-    tool_input: dict[str, Any],
-    http_client: httpx.AsyncClient,
-    settings: LLMSettings,
-) -> dict[str, Any]:
-    """Execute a tool call by dispatching to the appropriate downstream service."""
-    headers: dict[str, str] = {}
-    req_id = request_id_var.get("")
-    if req_id:
-        headers["X-Request-ID"] = req_id
-
-    if tool_name == "get_risk_prediction":
-        url = f"{settings.prediction_service_url}/predict"
-        payload = {
-            "submission_id": tool_input.get("submission_id", "unknown"),
-            "entity_summary": tool_input.get("entity_summary", {}),
-        }
-        fallback = PREDICTION_FALLBACK
-    elif tool_name == "get_similar_cases":
-        url = f"{settings.rag_service_url}/search"
-        payload = {
-            "entity_summary": tool_input.get("entity_summary", {}),
-            "top_k": tool_input.get("top_k", 5),
-        }
-        fallback = RAG_FALLBACK
-    else:
-        return {"error": f"Unknown tool: {tool_name}"}
-
-    try:
-        return await _post_with_retry(http_client, url, payload, headers)
-    except Exception as exc:
-        await logger.aerror("tool_call_failed_all_retries", tool=tool_name, error=str(exc))
-        return fallback
+def _for_model(output: BaseModel | None) -> dict[str, Any]:
+    if output is None:
+        return {"is_fallback": True, "error": "service unavailable"}
+    return output.model_dump(mode="json")
 
 
 def format_tool_results_prompt(
@@ -177,7 +259,5 @@ def format_tool_results_prompt(
         f"{json.dumps(prediction, indent=2)}\n\n"
         "Similar Historical Cases:\n"
         f"{json.dumps(search, indent=2)}\n\n"
-        "Based on the above data, write a professional underwriter narrative. "
-        "Reference specific risk factors, compare against similar cases, "
-        "and provide a clear recommendation (approve, approve with conditions, or decline)."
+        f"{NARRATIVE_REQUEST}"
     )

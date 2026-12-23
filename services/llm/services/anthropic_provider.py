@@ -1,15 +1,15 @@
 import json
 from typing import Any
 
-import httpx
+import anthropic
 import structlog
 from anthropic import AsyncAnthropic
+from anthropic.types import TextBlock, ToolUseBlock
 
 from services.llm.config import LLMSettings
-from services.llm.core.schemas import SynthesisResult
-from services.llm.services.tools import SYSTEM_PROMPT, TOOL_DEFINITIONS, execute_tool
-from services.shared.exceptions import SynthesisError
-from services.shared.schemas import RiskFactor, RiskTier, SimilarCase
+from services.llm.services.guardrails import Deadline
+from services.llm.services.llm_gateway import LLMCallError, LLMGateway, LLMReply
+from services.llm.services.tools import SYSTEM_PROMPT, TOOL_DEFINITIONS, ToolRunner
 
 logger = structlog.get_logger()
 
@@ -23,17 +23,21 @@ class AnthropicProvider:
     or we hit max_tool_rounds.
     """
 
-    def __init__(self, api_key: str, model: str) -> None:
-        self.client = AsyncAnthropic(api_key=api_key)
-        self.model = model
+    def __init__(self, settings: LLMSettings) -> None:
+        # the gateway does the retrying, so the SDK's own retries are off
+        self.client = AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
+        self.model = settings.anthropic_model
+        self.max_output_tokens = settings.max_output_tokens
+        self.max_tool_rounds = settings.max_tool_rounds
+        self.gateway = LLMGateway("anthropic", self.model, settings)
 
-    async def synthesize(
+    async def write_narrative(
         self,
         entity_summary: dict[str, list[str]],
         full_text: str,
-        http_client: httpx.AsyncClient,
-        settings: LLMSettings,
-    ) -> SynthesisResult:
+        tools: ToolRunner,
+        deadline: Deadline,
+    ) -> str:
         user_message = (
             f"Analyze this insurance submission.\n\n"
             f"Extracted entities:\n{json.dumps(entity_summary, indent=2)}"
@@ -43,92 +47,67 @@ class AnthropicProvider:
 
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_message}]
 
-        prediction_data: dict[str, Any] = {}
-        search_data: dict[str, Any] = {}
+        async def send(timeout: float) -> LLMReply:
+            return await self._create(messages, timeout)
 
-        for round_num in range(settings.max_tool_rounds):
-            response = await self.client.messages.create(
-                model=self.model,
-                max_tokens=2048,
-                system=SYSTEM_PROMPT,
-                tools=TOOL_DEFINITIONS,  # type: ignore[arg-type]
-                messages=messages,  # type: ignore[arg-type]
-            )
-
-            if response.stop_reason == "end_turn":
-                narrative = self._extract_text(response.content)
-                break
+        for round_num in range(self.max_tool_rounds):
+            reply = await self.gateway.call(send, deadline)
+            response = reply.raw
 
             if response.stop_reason != "tool_use":
-                await logger.awarning(
-                    "unexpected_stop_reason",
-                    stop_reason=response.stop_reason,
-                    round=round_num,
-                )
-                narrative = self._extract_text(response.content)
-                break
+                if response.stop_reason != "end_turn":
+                    await logger.awarning(
+                        "unexpected_stop_reason",
+                        stop_reason=response.stop_reason,
+                        round=round_num,
+                    )
+                return reply.text
 
-            # Process tool calls from this turn
-            messages.append({"role": "assistant", "content": response.content})  # type: ignore[arg-type]
-            tool_results: list[dict[str, Any]] = []
-
+            messages.append({"role": "assistant", "content": response.content})
+            results: list[dict[str, Any]] = []
             for block in response.content:
-                if block.type != "tool_use":
+                if not isinstance(block, ToolUseBlock):
                     continue
-
                 await logger.ainfo("executing_tool", tool=block.name, round=round_num)
-                result = await execute_tool(block.name, block.input, http_client, settings)  # type: ignore[arg-type]
-
+                arguments: dict[str, Any] = dict(block.input)  # type: ignore[call-overload]
+                result = await tools.run(block.name, arguments, entity_summary)
                 if block.name == "get_risk_prediction":
-                    prediction_data = result
-                elif block.name == "get_similar_cases":
-                    search_data = result
-
-                tool_results.append(
+                    tools.require_prediction()
+                results.append(
                     {
                         "type": "tool_result",
                         "tool_use_id": block.id,
                         "content": json.dumps(result),
                     }
                 )
+            messages.append({"role": "user", "content": results})
 
-            messages.append({"role": "user", "content": tool_results})
-        else:
-            raise SynthesisError(f"Tool-use loop exceeded {settings.max_tool_rounds} rounds")
+        raise LLMCallError("too_many_tool_rounds")
 
-        return self._build_result(narrative, prediction_data, search_data)
-
-    def _extract_text(self, content: Any) -> str:
-        """Pull the text content from Claude's response blocks."""
-        for block in content:
-            if block.type == "text":
-                return block.text  # type: ignore[no-any-return]
-        return ""
-
-    def _build_result(
-        self,
-        narrative: str,
-        prediction: dict[str, Any],
-        search: dict[str, Any],
-    ) -> SynthesisResult:
-        """Assemble a SynthesisResult from tool outputs and Claude's narrative."""
-        risk_factors = [RiskFactor(**rf) for rf in prediction.get("key_risk_factors", [])]
-        similar_cases = [
-            SimilarCase(
-                policy_id=r.get("policy_id", "unknown"),
-                similarity_score=r.get("similarity_score", 0.0),
-                summary=r.get("summary", ""),
-                outcome=r.get("outcome"),
+    async def _create(self, messages: list[dict[str, Any]], timeout: float) -> LLMReply:
+        try:
+            response = await self.client.messages.create(
+                model=self.model,
+                max_tokens=self.max_output_tokens,
+                system=SYSTEM_PROMPT,
+                tools=TOOL_DEFINITIONS,  # type: ignore[arg-type]
+                messages=messages,  # type: ignore[arg-type]
+                timeout=timeout,
             )
-            for r in search.get("results", [])
-        ]
+        except anthropic.APITimeoutError as exc:
+            raise LLMCallError("timeout") from exc
+        except anthropic.APIConnectionError as exc:
+            raise LLMCallError("unreachable", transient=True) from exc
+        except anthropic.APIStatusError as exc:
+            code = exc.status_code
+            raise LLMCallError("http_error", transient=code >= 500 or code == 429) from exc
+        except anthropic.APIError as exc:
+            raise LLMCallError("bad_response") from exc
 
-        return SynthesisResult(
-            risk_tier=RiskTier(prediction.get("risk_tier", "MODERATE")),
-            risk_probability=prediction.get("risk_probability", 0.5),
-            predicted_claim_amount=prediction.get("predicted_claim_amount", 0.0),
-            key_risk_factors=risk_factors,
-            underwriter_narrative=narrative,
-            similar_cases=similar_cases,
-            confidence_score=prediction.get("confidence_score", 0.5),
+        text = next((b.text for b in response.content if isinstance(b, TextBlock)), "")
+        return LLMReply(
+            text=text,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            raw=response,
         )

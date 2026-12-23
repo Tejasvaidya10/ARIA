@@ -15,7 +15,7 @@ from services.prediction.api.dependencies import (
     get_settings,
     get_severity_model,
 )
-from services.prediction.config import PredictionSettings
+from services.prediction.config import PredictionSettings, configured_rate_limit
 from services.prediction.core.schemas import PredictionRequest, PredictionResponse
 from services.prediction.services import feature_engineer, predictor
 from services.shared.exceptions import PredictionError
@@ -26,7 +26,7 @@ router = APIRouter(tags=["prediction"])
 
 
 @router.post("/predict", response_model=PredictionResponse)
-@limiter.limit("20/minute")
+@limiter.limit(configured_rate_limit)
 async def predict(
     request: Request,
     body: PredictionRequest,

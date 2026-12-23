@@ -15,6 +15,7 @@ from services.shared.health import create_health_router
 from services.shared.logging import setup_logging
 from services.shared.metrics import setup_metrics
 from services.shared.middleware import RequestIdMiddleware
+from services.shared.telemetry import setup_tracing, trace_client
 
 logger = structlog.get_logger()
 
@@ -28,7 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     provider = get_provider(settings)
 
     await logger.ainfo("creating_http_client", timeout=settings.request_timeout)
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0))
+    http_client = trace_client(httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)))
 
     app.state.settings = settings
     app.state.provider = provider
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RequestIdMiddleware)
     setup_metrics(app)
+    setup_tracing(app, "llm")
 
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]

@@ -9,12 +9,13 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from services.llm.api.dependencies import get_http_client, get_provider, get_settings
-from services.llm.config import LLMSettings
+from services.llm.config import LLMSettings, configured_rate_limit
 from services.llm.core.schemas import SynthesisRequest
-from services.llm.services import audit
+from services.llm.services import audit, metrics
 from services.llm.services.hallucination import detect_hallucinations
+from services.llm.services.orchestrator import run_synthesis
 from services.llm.services.provider import LLMProvider
-from services.shared.exceptions import SynthesisError
+from services.shared.exceptions import ScoringUnavailableError
 from services.shared.schemas import SubmissionAnalysis
 
 logger = structlog.get_logger()
@@ -34,7 +35,7 @@ _hallucination_confidence = Histogram(
 
 
 @router.post("/synthesize", response_model=SubmissionAnalysis)
-@limiter.limit("10/minute")
+@limiter.limit(configured_rate_limit)
 async def synthesize(
     request: Request,
     body: SynthesisRequest,
@@ -52,22 +53,22 @@ async def synthesize(
     )
 
     try:
-        result = await provider.synthesize(
-            body.entity_summary, body.full_text, http_client, settings
-        )
-    except SynthesisError as exc:
-        await logger.aerror(
-            "synthesis_failed",
-            error=str(exc),
-            submission_id=body.submission_id,
-        )
+        result = await run_synthesis(provider, body, http_client, settings)
+    except ScoringUnavailableError as exc:
+        metrics.syntheses.labels("failed").inc()
+        await logger.aerror("synthesis_failed", error=str(exc), submission_id=body.submission_id)
         return JSONResponse(
-            status_code=500,
-            content={"error": "Synthesis failed", "detail": str(exc)},
+            status_code=503,
+            content={"error": "Risk scoring unavailable", "detail": str(exc)},
         )
 
+    degraded = bool(result.degraded_reasons)
+    metrics.syntheses.labels("degraded" if degraded else "full").inc()
+    for reason in result.degraded_reasons:
+        metrics.degraded_reasons.labels(reason).inc()
+
     hallucination_check = None
-    if settings.enable_hallucination_check and settings.anthropic_api_key:
+    if settings.enable_hallucination_check and settings.anthropic_api_key and not degraded:
         hallucination_check = await detect_hallucinations(
             result.underwriter_narrative,
             body.entity_summary,
@@ -93,12 +94,15 @@ async def synthesize(
         confidence_score=result.confidence_score,
         processing_time_ms=elapsed_ms,
         hallucination_check=hallucination_check,
+        degraded=degraded,
+        degraded_reasons=result.degraded_reasons,
     )
 
     await logger.ainfo(
         "synthesis_complete",
         submission_id=body.submission_id,
         risk_tier=analysis.risk_tier,
+        degraded=degraded,
         processing_time_ms=elapsed_ms,
     )
 

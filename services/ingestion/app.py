@@ -16,6 +16,7 @@ from services.shared.health import create_health_router
 from services.shared.logging import setup_logging
 from services.shared.metrics import setup_metrics
 from services.shared.middleware import RequestIdMiddleware
+from services.shared.telemetry import setup_tracing
 
 logger = structlog.get_logger()
 
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RequestIdMiddleware)
     setup_metrics(app)
+    setup_tracing(app, "ingestion")
 
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
