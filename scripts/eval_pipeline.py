@@ -1,21 +1,22 @@
-"""End-to-end evaluation of the ARIA pipeline.
+"""Evaluate the risk model and the scoring pipeline on policies held out from training.
 
-Selects 20 stratified cases from the Kaggle dataset, runs them through
-prediction and RAG, and validates that outputs are correct, grounded,
-and consistent. Optionally tests LLM synthesis with hallucination detection.
+The model is scored on every held-out policy year. A sample spread across the
+risk tiers then goes through prediction and retrieval, to check that results
+repeat, that every reason is a real model input, and that similar cases come
+back. The report holds totals only, never individual policy records.
 
 Usage:
     python -m scripts.eval_pipeline               # direct mode (no Docker)
-    python -m scripts.eval_pipeline --live         # hit Docker services
-    python -m scripts.eval_pipeline --include-llm  # also test LLM stage
+    python -m scripts.eval_pipeline --live        # send the sample to Docker services
+    python -m scripts.eval_pipeline --include-llm # also judge narratives (needs --live services)
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import csv
 import json
+import random
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
@@ -24,12 +25,16 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import httpx
-from scripts.build_case_index import RISK_TIERS
-from scripts.train_xgboost import row_to_entity_summary
+import numpy as np
+from scripts.property_fund import PolicyYear, load
+from scripts.train_xgboost import cross_validate, features, predict
+from sklearn.metrics import brier_score_loss, roc_auc_score
 
+from services.prediction.config import PredictionSettings
 from services.prediction.core.constants import FEATURE_DISPLAY_NAMES
 from services.prediction.services.feature_engineer import extract_features
 from services.prediction.services.predictor import (
+    classify_risk_tier,
     create_explainer,
     load_model,
     predict_risk,
@@ -40,11 +45,9 @@ from services.rag.services.embedder import (
     load_embedding_model,
 )
 from services.rag.services.index_manager import FAISSIndexManager
+from services.shared.schemas import RiskTier
 
-DATA_PATH = Path("data/raw/insurance_claims.csv")
 DEFAULT_OUTPUT = "data/eval/eval_report.json"
-
-TIER_ORDER = {"LOW": 0, "MODERATE": 1, "HIGH": 2, "CRITICAL": 3}
 VALID_DISPLAY_NAMES = set(FEATURE_DISPLAY_NAMES.values())
 
 
@@ -54,26 +57,16 @@ VALID_DISPLAY_NAMES = set(FEATURE_DISPLAY_NAMES.values())
 
 
 @dataclass
-class CaseEvalResult:
-    case_index: int
-    incident_type: str
-    incident_severity: str
-    fraud_reported: str
-    actual_claim_amount: float
-    expected_tier: str
+class SampleResult:
     predicted_tier: str
     risk_probability: float
     predicted_claim_amount: float
-    risk_factors: list[dict[str, object]] = field(default_factory=list)
-    rag_result_count: int = 0
-    rag_top_similarity: float = 0.0
-    rag_type_match: bool = False
-    tier_match: bool = False
-    tier_adjacent: bool = False
-    claim_reasonable: bool = False
-    consistency_passed: bool = False
-    shap_grounded: bool = False
-    processing_time_ms: float = 0.0
+    risk_factors: list[dict[str, object]]
+    rag_result_count: int
+    rag_top_similarity: float
+    consistency_passed: bool
+    shap_grounded: bool
+    processing_time_ms: float
 
 
 @dataclass
@@ -108,8 +101,6 @@ class DirectBackend:
     """Runs prediction and RAG by importing modules directly."""
 
     def __init__(self) -> None:
-        from services.prediction.config import PredictionSettings
-
         settings = PredictionSettings()
         self._prob_model = load_model(settings.xgboost_model_path)
         self._sev_model = load_model(settings.xgboost_severity_model_path)
@@ -179,176 +170,96 @@ class HttpBackend:
 
 
 # ---------------------------------------------------------------------------
-# Case selection
+# Risk model on held-out policies
 # ---------------------------------------------------------------------------
 
 
-def select_eval_cases(
-    csv_path: Path, n_per_severity: int = 5, seed: int = 42
-) -> list[tuple[int, dict[str, str]]]:
-    """Pick cases stratified by severity for balanced evaluation."""
-    import random
+def score_held_out(
+    records: list[PolicyYear],
+) -> tuple[dict[str, float], list[str], list[dict[str, object]]]:
+    """Model metrics on held-out policy years, the tier each one got, and a summary by tier."""
+    settings = PredictionSettings()
+    p = predict(load_model(settings.xgboost_model_path), features(records))
+    had_claim = np.array([r.claims > 0 for r in records], dtype=float)
 
-    rng = random.Random(seed)
+    paid = [r for r in records if r.claim_cost > 0]
+    cost = predict(load_model(settings.xgboost_severity_model_path), features(paid))
+    ratio = cost / np.array([r.claim_cost for r in paid])
 
-    rows_by_severity: dict[str, list[tuple[int, dict[str, str]]]] = {}
-    with open(csv_path) as f:
-        reader = csv.DictReader(f)
-        for i, row in enumerate(reader):
-            sev = row.get("incident_severity", "")
-            rows_by_severity.setdefault(sev, []).append((i, row))
+    metrics = {
+        "auc": round(float(roc_auc_score(had_claim, p)), 3),
+        "brier": round(float(brier_score_loss(had_claim, p)), 3),
+        "claim_cost_within_3x": round(float(np.mean((ratio > 1 / 3) & (ratio < 3))), 3),
+    }
+    tiers = [classify_risk_tier(float(x), settings).value for x in p]
+    return metrics, tiers, summarize_tiers(had_claim, tiers, p)
 
-    selected: list[tuple[int, dict[str, str]]] = []
-    for severity in ["Trivial Damage", "Minor Damage", "Major Damage", "Total Loss"]:
-        pool = rows_by_severity.get(severity, [])
-        if not pool:
+
+def summarize_tiers(
+    had_claim: np.ndarray, tiers: list[str], probabilities: np.ndarray
+) -> list[dict[str, object]]:
+    """How often policies in each tier really had a claim."""
+    summary = []
+    for tier in RiskTier:
+        picked = np.array([t == tier.value for t in tiers])
+        if not picked.any():
             continue
-        rng.shuffle(pool)
-
-        # try to include at least one fraud case and 2+ incident types
-        fraud_cases = [r for r in pool if r[1].get("fraud_reported") == "Y"]
-        non_fraud = [r for r in pool if r[1].get("fraud_reported") != "Y"]
-
-        picks: list[tuple[int, dict[str, str]]] = []
-        if fraud_cases:
-            picks.append(fraud_cases[0])
-        for row in non_fraud:
-            if len(picks) >= n_per_severity:
-                break
-            # ensure incident type diversity
-            existing_types = {p[1].get("incident_type") for p in picks}
-            if (
-                len(existing_types) < 2
-                or row[1].get("incident_type") not in existing_types
-                or len(picks) < n_per_severity
-            ):
-                picks.append(row)
-
-        # fill remaining slots if needed
-        for row in pool:
-            if len(picks) >= n_per_severity:
-                break
-            if row not in picks:
-                picks.append(row)
-
-        selected.extend(picks[:n_per_severity])
-
-    return selected
+        summary.append(
+            {
+                "tier": tier.value,
+                "policies": int(picked.sum()),
+                "predicted_claim_rate": round(float(probabilities[picked].mean()), 3),
+                "actual_claim_rate": round(float(had_claim[picked].mean()), 3),
+            }
+        )
+    return summary
 
 
 # ---------------------------------------------------------------------------
-# Validation checks
+# Pipeline checks on a sample
 # ---------------------------------------------------------------------------
 
 
-def check_tier_adjacent(expected: str, predicted: str) -> bool:
-    e = TIER_ORDER.get(expected, -1)
-    p = TIER_ORDER.get(predicted, -1)
-    return abs(e - p) <= 1
-
-
-def check_claim_reasonable(predicted: float, actual: float) -> bool:
-    if predicted <= 0:
-        return False
-    if actual <= 0:
-        return predicted > 0
-    ratio = predicted / actual
-    return 0.05 <= ratio <= 20.0
+def pick_sample(
+    records: list[PolicyYear], tiers: list[str], per_tier: int, seed: int
+) -> list[PolicyYear]:
+    rng = random.Random(seed)
+    sample: list[PolicyYear] = []
+    for tier in RiskTier:
+        pool = [r for r, t in zip(records, tiers, strict=True) if t == tier.value]
+        sample.extend(rng.sample(pool, min(per_tier, len(pool))))
+    return sample
 
 
 def check_shap_grounded(risk_factors: list[dict[str, object]]) -> bool:
-    for factor in risk_factors:
-        name = str(factor.get("name", ""))
-        if name and name not in VALID_DISPLAY_NAMES:
-            return False
-    return True
+    return all(factor.get("name") in VALID_DISPLAY_NAMES for factor in risk_factors)
 
 
-def check_rag_type_match(results: list[dict[str, object]], incident_type: str) -> bool:
-    keyword = incident_type.lower()
-    for r in results:
-        summary = str(r.get("summary", "")).lower()
-        if keyword in summary:
-            return True
-    return False
+def evaluate_sample(backend: PipelineBackend, sample: list[PolicyYear]) -> list[SampleResult]:
+    results = []
+    for i, record in enumerate(sample):
+        entity_summary = record.entity_summary()
+        start = time.perf_counter()
+        pred = backend.run_prediction(f"eval-{i}", entity_summary)
+        cases = backend.run_search(entity_summary, top_k=5)
+        elapsed = (time.perf_counter() - start) * 1000
+        again = backend.run_prediction(f"eval-{i}", entity_summary)
 
-
-# ---------------------------------------------------------------------------
-# Main eval loop
-# ---------------------------------------------------------------------------
-
-
-def evaluate_case(
-    backend: PipelineBackend,
-    idx: int,
-    row: dict[str, str],
-) -> CaseEvalResult:
-    entity_summary = row_to_entity_summary(row)
-    submission_id = f"eval-{idx}"
-
-    start = time.perf_counter()
-    pred = backend.run_prediction(submission_id, entity_summary)
-    rag_results = backend.run_search(entity_summary, top_k=5)
-    elapsed = (time.perf_counter() - start) * 1000
-
-    predicted_tier = str(pred.get("risk_tier", ""))
-    expected_tier = RISK_TIERS.get(row.get("incident_severity", ""), "MODERATE")
-    risk_probability = float(pred.get("risk_probability", 0))
-    predicted_amount = float(pred.get("predicted_claim_amount", 0))
-    actual_amount = float(row.get("total_claim_amount", "0") or "0")
-    risk_factors = pred.get("key_risk_factors", [])
-    if not isinstance(risk_factors, list):
-        risk_factors = []
-
-    # consistency check: run prediction again
-    pred2 = backend.run_prediction(submission_id, entity_summary)
-    consistency = (
-        float(pred2.get("risk_probability", -1)) == risk_probability
-        and float(pred2.get("predicted_claim_amount", -1)) == predicted_amount
-    )
-
-    top_sim = 0.0
-    if rag_results:
-        top_sim = float(rag_results[0].get("similarity_score", 0))
-
-    incident_type = row.get("incident_type", "")
-
-    return CaseEvalResult(
-        case_index=idx,
-        incident_type=incident_type,
-        incident_severity=row.get("incident_severity", ""),
-        fraud_reported=row.get("fraud_reported", ""),
-        actual_claim_amount=actual_amount,
-        expected_tier=expected_tier,
-        predicted_tier=predicted_tier,
-        risk_probability=risk_probability,
-        predicted_claim_amount=predicted_amount,
-        risk_factors=risk_factors,  # type: ignore[arg-type]
-        rag_result_count=len(rag_results),
-        rag_top_similarity=top_sim,
-        rag_type_match=check_rag_type_match(rag_results, incident_type),
-        tier_match=predicted_tier == expected_tier,
-        tier_adjacent=check_tier_adjacent(expected_tier, predicted_tier),
-        claim_reasonable=check_claim_reasonable(predicted_amount, actual_amount),
-        consistency_passed=consistency,
-        shap_grounded=check_shap_grounded(risk_factors),  # type: ignore[arg-type]
-        processing_time_ms=round(elapsed, 1),
-    )
-
-
-def run_evaluation(
-    backend: PipelineBackend,
-    cases: list[tuple[int, dict[str, str]]],
-) -> list[CaseEvalResult]:
-    results: list[CaseEvalResult] = []
-    for i, (idx, row) in enumerate(cases):
-        print(
-            f"  [{i + 1}/{len(cases)}] case {idx} ({row.get('incident_severity', '?')})...", end=""
+        factors: list[dict[str, object]] = pred["key_risk_factors"]  # type: ignore[assignment]
+        same = ("risk_probability", "predicted_claim_amount")
+        results.append(
+            SampleResult(
+                predicted_tier=str(pred["risk_tier"]),
+                risk_probability=float(pred["risk_probability"]),  # type: ignore[arg-type]
+                predicted_claim_amount=float(pred["predicted_claim_amount"]),  # type: ignore[arg-type]
+                risk_factors=factors,
+                rag_result_count=len(cases),
+                rag_top_similarity=float(cases[0]["similarity_score"]) if cases else 0.0,  # type: ignore[arg-type]
+                consistency_passed=all(pred[k] == again[k] for k in same),
+                shap_grounded=check_shap_grounded(factors),
+                processing_time_ms=elapsed,
+            )
         )
-        result = evaluate_case(backend, idx, row)
-        status = "PASS" if result.tier_match else ("~" if result.tier_adjacent else "FAIL")
-        print(f" {status} (prob={result.risk_probability:.3f})")
-        results.append(result)
     return results
 
 
@@ -358,30 +269,20 @@ def run_evaluation(
 
 
 def run_llm_evaluation(
-    cases: list[tuple[int, dict[str, str]]],
-    prediction_results: list[CaseEvalResult],
-    llm_url: str,
+    sample: list[PolicyYear], results: list[SampleResult], llm_url: str
 ) -> list[LLMEvalResult]:
-    """Test LLM synthesis on 3 representative cases."""
-    # pick one HIGH/CRITICAL, one MODERATE, one LOW
-    by_tier: dict[str, tuple[int, dict[str, str], CaseEvalResult]] = {}
-    for (idx, row), result in zip(cases, prediction_results, strict=False):
-        tier = result.predicted_tier
-        if tier in ("HIGH", "CRITICAL") and "high" not in by_tier:
-            by_tier["high"] = (idx, row, result)
-        elif tier == "MODERATE" and "moderate" not in by_tier:
-            by_tier["moderate"] = (idx, row, result)
-        elif tier == "LOW" and "low" not in by_tier:
-            by_tier["low"] = (idx, row, result)
-        if len(by_tier) >= 3:
-            break
+    """Test LLM synthesis on one low, one moderate and one high or critical case."""
+    by_tier: dict[str, tuple[int, PolicyYear, SampleResult]] = {}
+    for idx, (record, result) in enumerate(zip(sample, results, strict=True)):
+        label = "high" if result.predicted_tier == "CRITICAL" else result.predicted_tier.lower()
+        by_tier.setdefault(label, (idx, record, result))
 
     client = httpx.Client(timeout=60.0)
     llm_results: list[LLMEvalResult] = []
 
-    for label, (idx, row, pred_result) in by_tier.items():
+    for label, (idx, record, pred_result) in by_tier.items():
         print(f"  LLM eval: case {idx} ({label} tier)...", end="")
-        entity_summary = row_to_entity_summary(row)
+        entity_summary = record.entity_summary()
 
         try:
             resp = client.post(
@@ -433,7 +334,7 @@ def run_llm_evaluation(
 def detect_hallucinations(
     narrative: str,
     entity_summary: dict[str, list[str]],
-    pred_result: CaseEvalResult,
+    pred_result: SampleResult,
     synthesis_data: dict[str, object],
     llm_url: str,
 ) -> dict[str, object]:
@@ -500,113 +401,14 @@ Respond with ONLY valid JSON (no markdown, no explanation):
 
 
 # ---------------------------------------------------------------------------
-# Report generation
+# Report
 # ---------------------------------------------------------------------------
 
 
-def print_report(results: list[CaseEvalResult], llm_results: list[LLMEvalResult] | None) -> None:
-    header = f"{'Idx':>5} | {'Severity':<16} | {'Expected':<10} | {'Predicted':<10} | {'Match':<5} | {'Prob':>6} | {'Claim$':>10} | {'RAG':>3} | {'Consist':<7} | {'SHAP':<4}"
-    sep = "-" * len(header)
-
-    print(f"\n{sep}")
-    print(header)
-    print(sep)
-
-    for r in results:
-        match_str = "PASS" if r.tier_match else ("~" if r.tier_adjacent else "FAIL")
-        print(
-            f"{r.case_index:>5} | {r.incident_severity:<16} | {r.expected_tier:<10} | "
-            f"{r.predicted_tier:<10} | {match_str:<5} | {r.risk_probability:>6.3f} | "
-            f"${r.predicted_claim_amount:>9,.0f} | {r.rag_result_count:>3} | "
-            f"{'PASS' if r.consistency_passed else 'FAIL':<7} | {'PASS' if r.shap_grounded else 'FAIL':<4}"
-        )
-
-    print(sep)
-
-    n = len(results)
-    tier_exact = sum(1 for r in results if r.tier_match)
-    tier_adj = sum(1 for r in results if r.tier_adjacent)
-    consistent = sum(1 for r in results if r.consistency_passed)
-    shap_ok = sum(1 for r in results if r.shap_grounded)
-    rag_sims = [r.rag_top_similarity for r in results if r.rag_result_count > 0]
-    mean_sim = sum(rag_sims) / len(rag_sims) if rag_sims else 0.0
-    mean_time = sum(r.processing_time_ms for r in results) / n if n else 0.0
-
-    print(f"\nAggregate Metrics ({n} cases):")
-    print(f"  Tier exact match:   {tier_exact}/{n} ({tier_exact / n:.0%})")
-    print(f"  Tier adjacent:      {tier_adj}/{n} ({tier_adj / n:.0%})")
-    print(f"  Consistency:        {consistent}/{n}")
-    print(f"  SHAP grounding:     {shap_ok}/{n}")
-    print(f"  Mean RAG similarity: {mean_sim:.4f}")
-    print(f"  Mean processing time: {mean_time:.1f}ms")
-
-    if llm_results:
-        print(f"\nLLM Evaluation ({len(llm_results)} cases):")
-        for lr in llm_results:
-            tier_ok = "PASS" if lr.tier_matches_prediction else "FAIL"
-            ref_ok = "PASS" if lr.references_shap_factor else "FAIL"
-            hall = (
-                "CLEAN"
-                if not lr.hallucination_detected
-                else f"HALLUCINATED ({lr.hallucination_count})"
-            )
-            print(
-                f"  Case {lr.case_index}: narrative={lr.narrative_length} chars, "
-                f"tier={tier_ok}, shap_ref={ref_ok}, hallucination={hall}"
-            )
-        hall_count = sum(1 for lr in llm_results if lr.hallucination_detected)
-        print(f"  Hallucination rate: {hall_count}/{len(llm_results)}")
-
-
-def save_report(
-    results: list[CaseEvalResult],
-    llm_results: list[LLMEvalResult] | None,
-    output_path: str,
-    mode: str,
-) -> None:
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-
-    git_hash = ""
+def git_hash() -> str:
     with contextlib.suppress(Exception):
-        git_hash = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], text=True
-        ).strip()
-
-    n = len(results)
-    report = {
-        "timestamp": datetime.now(UTC).isoformat(),
-        "git_hash": git_hash,
-        "backend_mode": mode,
-        "total_cases": n,
-        "metrics": {
-            "tier_exact_match": sum(1 for r in results if r.tier_match),
-            "tier_adjacent_match": sum(1 for r in results if r.tier_adjacent),
-            "consistency_passed": sum(1 for r in results if r.consistency_passed),
-            "shap_grounded": sum(1 for r in results if r.shap_grounded),
-            "mean_rag_similarity": round(
-                sum(r.rag_top_similarity for r in results) / n if n else 0, 4
-            ),
-            "mean_processing_time_ms": round(
-                sum(r.processing_time_ms for r in results) / n if n else 0, 1
-            ),
-        },
-        "cases": [asdict(r) for r in results],
-    }
-
-    if llm_results:
-        report["llm_evaluation"] = {
-            "total_cases": len(llm_results),
-            "hallucination_rate": sum(1 for lr in llm_results if lr.hallucination_detected),
-            "cases": [asdict(lr) for lr in llm_results],
-        }
-
-    Path(output_path).write_text(json.dumps(report, indent=2, default=str))
-    print(f"\nReport saved to {output_path}")
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+    return ""
 
 
 def parse_args() -> argparse.Namespace:
@@ -619,10 +421,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rag-url", default="http://localhost:8002")
     parser.add_argument("--llm-url", default="http://localhost:8003")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--n-per-severity", type=int, default=5)
-    parser.add_argument(
-        "--indices", type=str, default="", help="Comma-separated row indices to override selection"
-    )
+    parser.add_argument("--per-tier", type=int, default=5, help="sample size in each risk tier")
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
     return parser.parse_args()
 
@@ -630,49 +429,50 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    if not DATA_PATH.exists():
-        print(f"Error: {DATA_PATH} not found.")
-        raise SystemExit(1)
+    records = load()
+    held_out = [r for r in records if r.held_out]
+    print(f"scoring {len(held_out):,} held-out policy years...")
+    metrics, tiers, tier_summary = score_held_out(held_out)
+    aucs = cross_validate(records)
 
-    # select cases
-    if args.indices:
-        indices = [int(x.strip()) for x in args.indices.split(",")]
-        all_rows: list[dict[str, str]] = []
-        with open(DATA_PATH) as f:
-            all_rows = list(csv.DictReader(f))
-        cases = [(i, all_rows[i]) for i in indices if i < len(all_rows)]
-        print(f"Using {len(cases)} manually selected cases: {indices}")
-    else:
-        cases = select_eval_cases(DATA_PATH, n_per_severity=args.n_per_severity, seed=args.seed)
-        print(f"Selected {len(cases)} cases (seed={args.seed})")
-        for sev in ["Trivial Damage", "Minor Damage", "Major Damage", "Total Loss"]:
-            count = sum(1 for _, r in cases if r.get("incident_severity") == sev)
-            print(f"  {sev}: {count}")
+    sample = pick_sample(held_out, tiers, args.per_tier, args.seed)
+    print(f"checking the pipeline on {len(sample)} of them...")
+    backend: PipelineBackend = (
+        HttpBackend(args.prediction_url, args.rag_url) if args.live else DirectBackend()
+    )
+    results = evaluate_sample(backend, sample)
+    n = len(results)
 
-    print(f"\nIndices: {[idx for idx, _ in cases]}")
-
-    # set up backend
-    mode = "http" if args.live else "direct"
-    if args.live:
-        print(f"\nUsing HTTP backend ({args.prediction_url}, {args.rag_url})")
-        backend: PipelineBackend = HttpBackend(args.prediction_url, args.rag_url)
-    else:
-        print("\nLoading models for direct evaluation...")
-        backend = DirectBackend()
-
-    # run evaluation
-    print(f"\nRunning evaluation ({len(cases)} cases)...")
-    results = run_evaluation(backend, cases)
-
-    # optional LLM evaluation
-    llm_results: list[LLMEvalResult] | None = None
+    report: dict[str, object] = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "git_hash": git_hash(),
+        "backend_mode": "http" if args.live else "direct",
+        "held_out_policy_years": len(held_out),
+        "held_out_policyholders": len({r.policy for r in held_out}),
+        "model": {**metrics, "cross_validated_auc": round(float(np.mean(aucs)), 3)},
+        "tiers": tier_summary,
+        "sample": {
+            "cases": n,
+            "consistency_passed": sum(r.consistency_passed for r in results),
+            "shap_grounded": sum(r.shap_grounded for r in results),
+            "retrieval_found": sum(r.rag_result_count > 0 for r in results),
+            "mean_rag_similarity": round(sum(r.rag_top_similarity for r in results) / n, 4),
+            "mean_processing_time_ms": round(sum(r.processing_time_ms for r in results) / n, 1),
+        },
+    }
     if args.include_llm:
-        print("\nRunning LLM evaluation (3 cases)...")
-        llm_results = run_llm_evaluation(cases, results, args.llm_url)
+        print("running LLM evaluation (3 cases)...")
+        llm_results = run_llm_evaluation(sample, results, args.llm_url)
+        report["llm_evaluation"] = {
+            "total_cases": len(llm_results),
+            "hallucination_rate": sum(1 for lr in llm_results if lr.hallucination_detected),
+            "cases": [asdict(lr) for lr in llm_results],
+        }
 
-    # report
-    print_report(results, llm_results)
-    save_report(results, llm_results, args.output, mode)
+    print(json.dumps(report, indent=2))
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
+    print(f"saved to {args.output}")
 
 
 if __name__ == "__main__":
