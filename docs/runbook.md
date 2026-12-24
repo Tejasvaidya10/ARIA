@@ -76,7 +76,7 @@ cases. Scores are still real.
 | `llm_timeout` | the model is too slow | [SynthesisLatencyHigh](#synthesislatencyhigh) |
 | `llm_circuit_open` | earlier failures, now skipping calls | the reason that came before it |
 | `llm_invalid_output` | the narrative was empty or far too short | last prompt or model change |
-| `llm_score_mismatch` | the narrative was rejected and something else failed too | the other reason first, then [NarrativesRejected](#narrativesrejected) |
+| `llm_score_mismatch`, `llm_unsupported_amount` | the narrative was rejected and something else failed too | the other reason first, then [NarrativesRejected](#narrativesrejected) |
 | `similar_cases_unavailable` | the retriever failed | `curl localhost:8002/ready`, `docker compose logs rag` |
 
 **Reduce the impact.** Restore the dependency. The breaker tests the LLM again every 15 seconds and
@@ -84,11 +84,15 @@ closes by itself, so `llm` doesn't need a restart.
 
 ## NarrativesRejected
 
-**Symptoms.** More than 30% of narratives in the last half hour left out the risk tier, gave another
-one or said the score was ignored, so the template replaced them. Scores are still real.
+**Symptoms.** More than 30% of narratives in the last half hour failed a check, so the template
+replaced them. Either they left out the risk tier, gave another one or said the score was ignored, or
+they stated a dollar amount that isn't in the submission, the score or the similar cases. Scores are
+still real.
 
-`llama3.2:3b` normally does this in about 1 of 9 answers (8 of 72 in the evals). That is why these
-answers have their own outcome, `rejected`, and don't count towards `SynthesisDegraded`.
+`llama3.2:3b` normally does this in about 1 of 7 answers: 13 of 96 on the eval submissions, 3 of 20 on
+the sample PDF and 2 of 12 on four other PDFs. That is why these answers have their own outcome,
+`rejected`, and don't count towards `SynthesisDegraded`. At that rate, 20 answers go over 30% by chance
+about 2% of the time, so read a few before acting on an alert with little traffic.
 
 **Check** the reasons and which submissions they came from:
 
@@ -99,11 +103,14 @@ docker compose logs llm --since 30m | grep narrative_rejected
 - `says low, the model says ...` on many submissions: read them for text telling the model what to write.
 - `never states the ... tier`: usually a prompt or model change. If the logged narratives look fine in
   `make evals` (`rejected_draft`), the patterns in `services/llm/services/score_check.py` are too narrow.
+- `... is not in the sources` or `... is not the total insured value`: compare the amount with the submission.
+  If it is right, `services/llm/services/amount_check.py` is too strict. If one submission causes most of
+  them, the model is probably working out a figure it could be given instead.
 
 **Reduce the impact.** Nothing is wrong with the scores or cases, so underwriters can work from the
 template meanwhile.
 
-**Roll back.** Revert the last change to the prompt, the model or `score_check.py`.
+**Roll back.** Revert the last change to the prompt, the model, `score_check.py` or `amount_check.py`.
 
 ## Rolling back
 

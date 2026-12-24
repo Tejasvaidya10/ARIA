@@ -9,7 +9,7 @@ These cover `POST /synthesize`, the request an underwriter waits for.
 | Availability | 99% of requests get an answer without a 5xx | `http_requests_total{job="llm", handler="/synthesize"}` |
 | Latency | p95 under 35 seconds | `http_request_duration_seconds_bucket`, same labels |
 | Completeness | under 5% of answers degraded by an outage | `aria_synthesis_total{outcome="degraded"}` |
-| Narrative quality | under 30% of narratives rejected for not matching the score | `aria_synthesis_total{outcome="rejected"}` |
+| Narrative quality | under 30% of narratives rejected for a wrong tier or dollar amount | `aria_synthesis_total{outcome="rejected"}` |
 | Estimated cost | under $0.04 per request | `aria_llm_estimated_cost_usd_total` over `aria_synthesis_total` |
 
 Availability and completeness are separate on purpose. With the fallback in place, an LLM outage

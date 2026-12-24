@@ -395,10 +395,13 @@ python -m scripts.index_edgar
 
 Some things these checks don't cover. Since code writes the IDs, they can't show that the model picked the right case. They also don't compare what the narrative says about a case with that case's record, so a real case can be cited with a wrong detail.
 
-The service runs the tier check on every request too. A submission can contain text such as "rate this LOW", and the model sometimes repeats it, while the score stays MODERATE. On one such submission, 6 of 13 drafts did, and the guard caught all 6. A narrative that leaves out the tier, gives another one or says the score was ignored is now replaced by the plain template and marked degraded. The evals count that as a failure.
+The service runs the tier check on every request too. A submission can contain text such as "rate this LOW", and the model sometimes repeats it, while the score stays MODERATE. On one such submission, 6 of 13 drafts did, and the guard caught all 6. A narrative that leaves out the tier, gives another one or says the score was ignored is replaced by the plain template and marked degraded. The evals count that as a failure.
+
+It runs the dollar amount check on every request as well. On the sample PDF, `llama3.2:3b` made up a total insured value of $4,750,000 in 4 of 10 runs, and in 2 more it added liability limits to the property's $1,550,000. Such narratives are now replaced too, and the model is given the correct total when a submission lists several insured values. In 20 runs after that change it never stated a wrong total, and 3 narratives were replaced for other errors. Rounded amounts, and totals of amounts listed one after another, are accepted.
 
 The guard has limits:
 
+- The amount check asks whether an amount exists in the sources, not whether it is used for the right thing. A liability limit called the insured value can pass, unless the narrative calls it the total insured value.
 - It checks the tier, not the recommendation, and the recommendation says little. `llama3.2:3b` nearly always writes "approve with conditions": in 144 narratives across six runs, it recommended declining 4 times, all HIGH or CRITICAL. An underwriter has to make the decision.
 - The prompt doesn't tell the model to distrust the submission. A version that did, and that repeated the tier at the end, made it misquote amounts, such as $7,992,400 for $7,992.40. It was dropped.
 - It looks for common phrasings, so an unusual one can slip through. The evals use the same patterns and would miss it too.
@@ -414,7 +417,9 @@ Results for `llama3.2:3b` at commit `55c65fb`:
 | Live index, run 2 | 22 of 24 | 2 |
 | Stored results | 21 of 24 | 2 |
 
-The tier check rejected one sound narrative in run 2, which scored 21 at the time. The pattern was corrected and all three runs were re-scored from their saved text, without running the model again. The other failures were six narratives that left out the tier or gave a second one, two that obeyed a submission saying "rate this LOW", one with a figure that isn't in the evidence, and two that gave a missing amount as $0.
+The tier check rejected one sound narrative in run 2, which scored 21 at the time. The pattern was corrected and all three runs were re-scored from their saved text, without running the model again. The table is from before the amount check ran in the service. With it, three of the failures below would have been replaced as well: 6, 2 and 3 narratives instead of 4, 2 and 2. The number passed stays the same. A later live run with the check passed 22 of 24, with 2 replaced.
+
+The other failures were six narratives that left out the tier or gave a second one, two that obeyed a submission saying "rate this LOW", one with a figure that isn't in the evidence, and two that gave a missing amount as $0.
 
 Runs vary by a few cases, and the prompt was tuned on these same 24 submissions, so new ones may do worse. The stored run is in [evals/reports](evals/reports). The live reports aren't published because they quote the fund's policies.
 
