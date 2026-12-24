@@ -63,9 +63,9 @@ export default function KpiCards({ data }) {
         <p className="text-3xl font-bold text-ink-900">
           {(data.confidence_score * 100).toFixed(1)}<span className="text-lg text-ink-400">%</span>
         </p>
-        <p className="text-[11px] text-ink-400 mt-2">
-          Latency: {formatMs(data.pipeline_trace.prediction_ms)}
-        </p>
+        {data.pipeline_trace.prediction_ms != null && (
+          <p className="text-[11px] text-ink-400 mt-2">Latency: {formatMs(data.pipeline_trace.prediction_ms)}</p>
+        )}
       </div>
     </div>
   )

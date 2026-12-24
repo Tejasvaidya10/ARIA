@@ -1,9 +1,10 @@
 import { useLiveServices } from '@/hooks/useLiveServices'
 import Sidebar from './Sidebar'
 
-export default function DashboardLayout({ children, title, subtitle, view, onViewChange, headerRight, showingDemo = false }) {
-  const live = useLiveServices()
-  const mode = live && !showingDemo ? 'Live' : 'Demo Mode'
+export default function DashboardLayout({ children, title, subtitle, view, onViewChange, headerRight, showing }) {
+  const servicesUp = useLiveServices()
+  const live = showing ? showing === 'live' : servicesUp
+  const mode = live ? 'Live' : 'Demo Mode'
 
   return (
     <div className="bg-surface-100 min-h-screen flex">

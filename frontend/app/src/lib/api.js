@@ -103,9 +103,8 @@ export async function runPipeline(file, onStageChange) {
     entities: extraction.entity_summary,
     pipeline_trace: {
       ingestion_ms: extraction.processing_time_ms,
-      prediction_ms: null,
-      rag_ms: null,
-      llm_ms: synthesis.processing_time_ms,
+      // the API times these three together
+      synthesis_ms: synthesis.processing_time_ms,
     },
   }
 }
