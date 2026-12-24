@@ -68,7 +68,29 @@ def test_amounts_from_the_sources_pass(sample: str, text: str) -> None:
     ],
 )
 def test_other_amounts_are_found(sample: str, text: str, wrong: str) -> None:
-    assert problems(text, sample) == [f"{wrong} is not in the sources"]
+    [problem] = problems(text, sample)
+    assert problem.startswith(f"{wrong} is not")
+
+
+def test_a_total_insured_value_leaves_out_liability_limits(sample: str) -> None:
+    # $6,550,000 is all the cover requested
+    text = "with a total insured value of $6,550,000 ($1,200,000 property and so on)"
+    assert problems(text, sample) == ["$6,550,000 is not the total insured value"]
+    assert problems("Case 900001 has a total insured value of $5,439,161.", sample) == []
+
+
+async def test_the_model_is_given_the_total_insured_value(
+    downstream: Downstream, settings: LLMSettings
+) -> None:
+    prompts = []
+    for values in (["$1,200,000", "$350,000"], ["$1,200,000"]):
+        request = SynthesisRequest(submission_id="s", entity_summary={"INSURED_VALUE": values})
+        async with httpx.AsyncClient(transport=downstream) as client:
+            await run_synthesis(OllamaProvider(settings), request, client, settings)
+        prompts.append(downstream.bodies[-1]["prompt"])
+
+    assert '"TOTAL_INSURED_VALUE": [\n    "$1,550,000"' in prompts[0]
+    assert "TOTAL_INSURED_VALUE" not in prompts[1]
 
 
 @pytest.mark.parametrize(

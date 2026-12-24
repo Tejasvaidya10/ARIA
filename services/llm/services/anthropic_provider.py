@@ -9,7 +9,12 @@ from anthropic.types import TextBlock, ToolUseBlock
 from services.llm.config import LLMSettings
 from services.llm.services.guardrails import Deadline
 from services.llm.services.llm_gateway import LLMCallError, LLMGateway, LLMReply
-from services.llm.services.tools import SYSTEM_PROMPT, TOOL_DEFINITIONS, ToolRunner
+from services.llm.services.tools import (
+    SYSTEM_PROMPT,
+    TOOL_DEFINITIONS,
+    ToolRunner,
+    entities_for_model,
+)
 
 logger = structlog.get_logger()
 
@@ -40,7 +45,7 @@ class AnthropicProvider:
     ) -> str:
         user_message = (
             f"Analyze this insurance submission.\n\n"
-            f"Extracted entities:\n{json.dumps(entity_summary, indent=2)}"
+            f"Extracted entities:\n{entities_for_model(entity_summary)}"
         )
         if full_text:
             user_message += f"\n\nRaw submission text (first 2000 chars):\n{full_text[:2000]}"

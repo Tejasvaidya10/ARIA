@@ -1,12 +1,16 @@
 import asyncio
-import json
 
 import httpx
 
 from services.llm.config import LLMSettings
 from services.llm.services.guardrails import Deadline
 from services.llm.services.llm_gateway import LLMCallError, LLMGateway, LLMReply
-from services.llm.services.tools import SYSTEM_PROMPT, ToolRunner, format_tool_results_prompt
+from services.llm.services.tools import (
+    SYSTEM_PROMPT,
+    ToolRunner,
+    entities_for_model,
+    format_tool_results_prompt,
+)
 
 
 class OllamaProvider:
@@ -38,8 +42,7 @@ class OllamaProvider:
         tools.require_prediction()
 
         context = format_tool_results_prompt(prediction, search)
-        entities_text = json.dumps(entity_summary, indent=2)
-        prompt = f"Submission entities:\n{entities_text}\n\n{context}"
+        prompt = f"Submission entities:\n{entities_for_model(entity_summary)}\n\n{context}"
         if full_text:
             prompt = f"Submission text (first 2000 chars):\n{full_text[:2000]}\n\n{prompt}"
 

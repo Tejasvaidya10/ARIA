@@ -32,6 +32,10 @@ _ZERO_FACT = re.compile(
     rf"\b{_FACT}[\s:*|]*(?:(?:is|was|of|(?:listed|stated|given) as)\s+)?{_ZERO}|{_ZERO} {_FACT}\b",
     re.IGNORECASE,
 )
+_TOTAL_INSURED = re.compile(
+    rf"\btotal insured value[\s:*|]*(?:(?:is|was|of)\s+)?(?:\w+ )?({_AMOUNT.pattern})",
+    re.IGNORECASE,
+)
 _MONEY_LABELS = ("MONEY", INSURED_VALUE, DEDUCTIBLE)
 
 
@@ -74,6 +78,10 @@ def amounts(text: str) -> list[Amount]:
     ]
 
 
+def insured_total(entity_summary: dict[str, list[str]]) -> Decimal:
+    return sum(_values("\n".join(entity_summary.get(INSURED_VALUE, []))), Decimal(0))
+
+
 def amount_problems(
     text: str,
     entity_summary: dict[str, list[str]],
@@ -97,6 +105,15 @@ def amount_problems(
         known.update(_values(source))
     if any(_NO_CLAIMS.search(source) for source in submission + past):
         known.add(Decimal(0))
+
+    # a limit or premium added to the property's value is still a wrong total
+    insured = {v for source in past for v in _values(source)}
+    if total := insured_total(entity_summary):
+        insured.add(total)
+        for match in _TOTAL_INSURED.finditer(text):
+            stated = amounts(match[1])[0]
+            if not any(stated.could_be(value) for value in insured):
+                return [f"{stated.text} is not the total insured value"]
 
     unknown = {
         a.text: None for a in amounts(text) if not any(a.could_be(source) for source in known)
