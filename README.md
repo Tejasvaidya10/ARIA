@@ -216,12 +216,11 @@ Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $
   - 975 past policies from the Wisconsin property fund, with what happened to each (IDs 0-9999)
   - SEC EDGAR 10-K filings from 6 large insurers (IDs 10000+)
 - Returns top-k similar cases with similarity scores
-- Sub-50ms latency at current index size
 
 ### Stage 4: LLM Narrative (Claude / Ollama)
 
-- The LLM service acts as an orchestrator using the tool-use pattern
-- Calls prediction and RAG as tools, then synthesizes results into a narrative
+- The LLM service gets the score and similar cases from the other two services, then has the model write a narrative from them
+- Claude requests both through tool-use. With Ollama, the service calls them itself and puts the results in the prompt
 - Produces a structured underwriter report with:
   - Risk assessment summary
   - Key concerns with supporting data
@@ -269,7 +268,7 @@ ARIA/
 |   |-- ingestion/        # PDF upload, text extraction, spaCy NER
 |   |-- prediction/       # XGBoost risk tier + SHAP explanations
 |   |-- rag/              # FAISS similarity search
-|   |-- llm/              # LLM orchestrator (Claude / Ollama tool-use)
+|   |-- llm/              # LLM orchestrator (Claude with tool-use / Ollama)
 |   |-- shared/           # Common utilities
 |
 |-- frontend/
@@ -470,7 +469,7 @@ The model this replaced was trained on 1,000 motor claims and scored 0.61 on cla
 - **No target leakage**: the model only sees what was known before the policy year, and policyholders never appear in both training and test data
 - **Few inputs**: fire protection class and alarm credit were tried and added nothing on unseen policyholders
 - **Provider protocol pattern**: Common interface for `AnthropicProvider` and `OllamaProvider`, switchable via env var
-- **Tool-use orchestration**: LLM service calls prediction and RAG as tools rather than chaining HTTP calls
+- **Tool-use with Claude**: Claude asks for the score and similar cases as tools. The Ollama path always fetches both first, because small local models are less reliable at calling tools
 - **FAISS IndexFlatIP**: Inner-product similarity on normalized vectors, exact search at current scale
 - **EDGAR ID offset**: Case IDs from EDGAR filings start at 10000 to avoid collisions with property fund cases
 - **PySpark environment**: `PYSPARK_PYTHON` set to `sys.executable` before SparkSession creation
@@ -558,8 +557,8 @@ Run prediction + RAG + narrative generation.
 
 ### Internal Services
 
-- **POST /predict** (prediction:8001) -- Called by LLM orchestrator via tool-use
-- **POST /search** (rag:8002) -- Called by LLM orchestrator via tool-use
+- **POST /predict** (prediction:8001) -- Called by the LLM service
+- **POST /search** (rag:8002) -- Called by the LLM service
 - **GET /health** (all services) -- Health check endpoint
 
 ---

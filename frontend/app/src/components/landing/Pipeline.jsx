@@ -2,7 +2,7 @@ const stages = [
   {
     number: '1',
     title: 'Ingestion + NER',
-    description: 'PySpark ingests documents. spaCy NER with custom insurance patterns extracts risk entities.',
+    description: 'PySpark ingests documents. spaCy with custom insurance rules extracts risk entities.',
     color: 'from-cyan-500/20 to-cyan-500/5 border-cyan-500/20',
     numColor: 'text-brand-cyan',
     tags: ['PySpark', 'spaCy', 'FastAPI'],
@@ -10,7 +10,7 @@ const stages = [
   {
     number: '2',
     title: 'Prediction',
-    description: 'XGBoost scores claim probability and severity. SHAP explains feature contributions.',
+    description: 'XGBoost predicts the chance of a claim and its typical cost. SHAP explains the score.',
     color: 'from-blue-500/20 to-blue-500/5 border-blue-500/20',
     numColor: 'text-blue-400',
     tags: ['XGBoost', 'SHAP'],
@@ -18,7 +18,7 @@ const stages = [
   {
     number: '3',
     title: 'RAG Retrieval',
-    description: 'Sentence-transformers embed entities. FAISS retrieves top-k similar cases from claims + SEC EDGAR filings.',
+    description: 'Sentence-transformers embed entities. FAISS retrieves similar cases from past property policies and SEC EDGAR filings.',
     color: 'from-indigo-500/20 to-indigo-500/5 border-indigo-500/20',
     numColor: 'text-indigo-400',
     tags: ['FAISS', 'MiniLM', 'EDGAR'],
@@ -26,10 +26,10 @@ const stages = [
   {
     number: '4',
     title: 'LLM Synthesis',
-    description: 'Claude orchestrates via tool-use — calls prediction and RAG, then generates the underwriter narrative.',
+    description: 'Combines the score and similar cases into a narrative. Runs on Llama 3.2 through Ollama, or on Claude with tool-use.',
     color: 'from-purple-500/20 to-purple-500/5 border-purple-500/20',
     numColor: 'text-brand-purple',
-    tags: ['Claude', 'Ollama', 'Tool-use'],
+    tags: ['Ollama', 'Claude', 'Tool-use'],
   },
 ]
 

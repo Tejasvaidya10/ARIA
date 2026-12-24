@@ -1,8 +1,8 @@
 const stats = [
-  { value: '2,101', label: 'Indexed vectors in FAISS' },
-  { value: '28ms', label: 'RAG retrieval latency' },
-  { value: '8', label: 'SEC EDGAR insurers indexed' },
-  { value: '2.6s', label: 'End-to-end pipeline' },
+  { value: '2,101', label: 'Policies and filing excerpts indexed' },
+  { value: '6', label: 'Insurers in the SEC filings' },
+  { value: '0.79', label: 'Cross-validated AUC' },
+  { value: '4', label: 'Microservices' },
 ]
 
 export default function Stats() {

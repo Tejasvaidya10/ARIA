@@ -19,7 +19,7 @@ export default function Architecture() {
                                     `}<span className="text-white/20">|</span>{`
   `}<span className="text-white/30">+-----------------+     +---------+-------+</span>{`
   `}<span className="text-white/30">|</span> <span className="text-indigo-400">rag</span>{`             `}<span className="text-white/30">|     |</span> <span className="text-purple-400">llm</span>{`             `}<span className="text-white/30">|</span>{`
-  `}<span className="text-white/30">|</span>{` FAISS + MiniLM   `}<span className="text-white/30">|     |</span>{` Claude / Ollama `}<span className="text-white/30">|</span>{`
+  `}<span className="text-white/30">|</span>{` FAISS + MiniLM   `}<span className="text-white/30">|     |</span>{` Ollama / Claude `}<span className="text-white/30">|</span>{`
   `}<span className="text-white/30">|</span> <span className="text-white/20">:8002</span>{`            `}<span className="text-white/30">|-----+</span> <span className="text-white/20">:8003</span>{`           `}<span className="text-white/30">|</span>{`
   `}<span className="text-white/30">+-----------------+     +-----------------+</span>
           </pre>

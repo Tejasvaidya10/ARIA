@@ -1,7 +1,7 @@
 const features = [
   {
     title: 'Document Intelligence',
-    description: 'Upload PDFs of policies, claims, or underwriting submissions. spaCy NER extracts risk entities — perils, coverage types, monetary values, and claim history.',
+    description: 'Reads property insurance submissions from PDF. spaCy with insurance rules pulls out perils, coverage types, insured values, deductibles and claim history.',
     iconColor: 'bg-cyan-500/10 text-brand-cyan',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -11,7 +11,7 @@ const features = [
   },
   {
     title: 'Explainable Predictions',
-    description: 'XGBoost predicts claim probability and severity. SHAP values explain exactly which factors drive the risk score — not a black box.',
+    description: 'XGBoost predicts the chance of a claim and its typical cost. SHAP values show which facts raised or lowered the risk score.',
     iconColor: 'bg-blue-500/10 text-blue-400',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -21,7 +21,7 @@ const features = [
   },
   {
     title: 'AI Narratives',
-    description: 'Claude synthesizes predictions, SHAP factors, and similar historical cases into a structured underwriter narrative — ready for review.',
+    description: 'A language model turns the score, its reasons and similar cases into a narrative. Drafts that contradict the risk tier or state an unsupported dollar amount are replaced.',
     iconColor: 'bg-purple-500/10 text-brand-purple',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -38,7 +38,7 @@ export default function Features() {
         <div className="text-center mb-16">
           <h2 className="text-3xl font-bold mb-4 fade-up">What ARIA Does</h2>
           <p className="text-white/40 max-w-lg mx-auto fade-up fade-up-delay-1">
-            An end-to-end system that replaces manual underwriting review with a GenAI-powered pipeline.
+            An end-to-end pipeline that drafts the first underwriting review for a person to check.
           </p>
         </div>
 
