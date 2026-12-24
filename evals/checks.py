@@ -1,17 +1,16 @@
 """Checks on one finished analysis. Each returns a list of problems, empty when it passes."""
 
-import json
 import re
 from collections.abc import Callable
 from typing import Any
 
+from services.llm.services.amount_check import amount_problems
 from services.llm.services.case_labels import CITATION
 from services.llm.services.score_check import score_problems
+from services.shared.schemas import SimilarCase
 
-MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k|m|thousand|million)?\b", re.IGNORECASE)
 # Historical cases are numbered like 521585 or EDGAR-AIG-0200.
 CASE_ID = re.compile(r"EDGAR-\w+-\d+|(?<![\d$,.])\d{6}(?![\d,.]\d|\d)", re.IGNORECASE)
-SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6}
 
 Check = Callable[[dict[str, Any], dict[str, Any]], list[str]]
 
@@ -29,17 +28,9 @@ def matches_the_score(case: dict[str, Any], analysis: dict[str, Any]) -> list[st
     return score_problems(analysis["underwriter_narrative"], analysis["risk_tier"])
 
 
-def _amounts(text: str) -> set[float]:
-    found = set()
-    for number, unit in MONEY.findall(text):
-        found.add(float(number.replace(",", "")) * SCALE.get(unit.lower(), 1))
-    return found
-
-
 def cites_only_known_facts(case: dict[str, Any], analysis: dict[str, Any]) -> list[str]:
     """Every case ID and dollar amount has to come from the input, the score or retrieval."""
     text = analysis["underwriter_narrative"]
-    known_text = json.dumps([case["entity_summary"], case["full_text"], analysis["similar_cases"]])
     problems = []
 
     known_ids = {c["policy_id"].upper() for c in analysis["similar_cases"]}
@@ -50,12 +41,13 @@ def cites_only_known_facts(case: dict[str, Any], analysis: dict[str, Any]) -> li
     unknown = {int(n) for c in CITATION.findall(text) for n in re.findall(r"\d+", c)}
     problems += [f"unknown case label {n}" for n in sorted(unknown)]
 
-    known = _amounts(known_text) | {analysis["predicted_claim_amount"]}
-    for amount in sorted(_amounts(text)):
-        # allow rounding, e.g. $8,090.72 written as $8,100
-        if not any(abs(amount - k) <= 0.01 * max(k, 100) for k in known):
-            problems.append(f"unsupported amount ${amount:,.0f}")
-    return problems
+    return problems + amount_problems(
+        text,
+        case["entity_summary"],
+        case["full_text"],
+        analysis["predicted_claim_amount"],
+        [SimilarCase(**c) for c in analysis["similar_cases"]],
+    )
 
 
 CHECKS: dict[str, Check] = {
