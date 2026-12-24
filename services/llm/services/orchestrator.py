@@ -4,6 +4,7 @@ from pydantic import ValidationError
 
 from services.llm.config import LLMSettings
 from services.llm.core.schemas import NarrativeOutput, SynthesisRequest, SynthesisResult
+from services.llm.services.amount_check import amount_problems
 from services.llm.services.anthropic_provider import AnthropicProvider
 from services.llm.services.fallback import template_narrative
 from services.llm.services.guardrails import Deadline
@@ -16,6 +17,9 @@ from services.llm.services.tools import ToolRunner
 logger = structlog.get_logger()
 
 SCORE_MISMATCH = "llm_score_mismatch"
+UNSUPPORTED_AMOUNT = "llm_unsupported_amount"
+# the model answered, but what it wrote was wrong
+REJECTIONS = {SCORE_MISMATCH, UNSUPPORTED_AMOUNT}
 
 
 def get_provider(settings: LLMSettings) -> LLMProvider:
@@ -38,7 +42,8 @@ async def run_synthesis(
     """Produce an analysis within the request budget.
 
     A missing narrative or missing similar cases degrade the result, and so
-    does a narrative that doesn't match the score. A missing risk score fails it
+    does a narrative that doesn't match the score or states an amount that isn't
+    in its sources. A missing risk score fails it
     with ScoringUnavailableError.
     """
     deadline = Deadline(settings.request_budget)
@@ -65,12 +70,24 @@ async def run_synthesis(
     if tools.search is None:
         reasons.append("similar_cases_unavailable")
 
-    if narrative is not None and (problems := score_problems(narrative, prediction.risk_tier)):
-        await logger.awarning(
-            "narrative_rejected", submission_id=request.submission_id, problems=problems
-        )
-        reasons.append(SCORE_MISMATCH)
-        narrative = None
+    if narrative is not None:
+        cases = tools.search.results if tools.search else []
+        found = {
+            SCORE_MISMATCH: score_problems(narrative, prediction.risk_tier),
+            UNSUPPORTED_AMOUNT: amount_problems(
+                narrative,
+                request.entity_summary,
+                request.full_text,
+                prediction.predicted_claim_amount,
+                cases,
+            ),
+        }
+        if problems := [p for listed in found.values() for p in listed]:
+            await logger.awarning(
+                "narrative_rejected", submission_id=request.submission_id, problems=problems
+            )
+            reasons += [reason for reason, listed in found.items() if listed]
+            narrative = None
     if narrative is None:
         narrative = template_narrative(prediction, tools.search)
     if reasons:

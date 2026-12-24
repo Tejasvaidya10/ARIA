@@ -81,7 +81,7 @@ groups:
           summary: "{{ $value | humanizePercentage }} of answers are missing the narrative or similar cases"
           runbook: docs/runbook.md#synthesisdegraded
 
-      # llama3.2:3b contradicts its score in about 1 of 9 answers, so this looks
+      # llama3.2:3b gets the tier or an amount wrong in about 1 of 7 answers, so this looks
       # for a clear rise over at least 20 answers.
       - alert: NarrativesRejected
         expr: |
@@ -91,5 +91,5 @@ groups:
         labels:
           severity: ticket
         annotations:
-          summary: "{{ $value | humanizePercentage }} of narratives didn't match the risk score and were replaced"
+          summary: "{{ $value | humanizePercentage }} of narratives failed the score or amount check and were replaced"
           runbook: docs/runbook.md#narrativesrejected

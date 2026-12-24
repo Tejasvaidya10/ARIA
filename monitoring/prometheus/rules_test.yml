@@ -55,7 +55,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
-              summary: 50% of narratives didn't match the risk score and were replaced
+              summary: 50% of narratives failed the score or amount check and were replaced
               runbook: docs/runbook.md#narrativesrejected
 
   - name: a few answers aren't enough to judge

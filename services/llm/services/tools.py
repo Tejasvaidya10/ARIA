@@ -16,11 +16,13 @@ from tenacity import (
 
 from services.llm.config import LLMSettings
 from services.llm.core.schemas import PredictionOutput, SearchOutput
+from services.llm.services.amount_check import insured_total
 from services.llm.services.case_labels import CaseLabels
 from services.llm.services.guardrails import Deadline
 from services.llm.services.metrics import tool_calls
 from services.shared.exceptions import ScoringUnavailableError
 from services.shared.middleware import request_id_var
+from services.shared.submission import INSURED_VALUE
 
 logger = structlog.get_logger()
 tracer = trace.get_tracer(__name__)
@@ -276,6 +278,17 @@ def _for_model(output: BaseModel | None) -> dict[str, Any]:
     if output is None:
         return {"is_fallback": True, "error": "service unavailable", "note": UNAVAILABLE_NOTE}
     return output.model_dump(mode="json")
+
+
+def entities_for_model(entity_summary: dict[str, list[str]]) -> str:
+    """The entities as JSON, with the total when several insured values are listed.
+
+    Asked to add them up itself, a small model gets it wrong or adds in liability limits.
+    """
+    shown = dict(entity_summary)
+    if len(entity_summary.get(INSURED_VALUE, [])) > 1 and (total := insured_total(entity_summary)):
+        shown["TOTAL_INSURED_VALUE"] = [f"${total:,.0f}"]
+    return json.dumps(shown, indent=2)
 
 
 def format_tool_results_prompt(

@@ -13,7 +13,7 @@ from services.llm.config import LLMSettings, configured_rate_limit
 from services.llm.core.schemas import SynthesisRequest
 from services.llm.services import audit, metrics
 from services.llm.services.hallucination import detect_hallucinations
-from services.llm.services.orchestrator import SCORE_MISMATCH, run_synthesis
+from services.llm.services.orchestrator import REJECTIONS, run_synthesis
 from services.llm.services.provider import LLMProvider
 from services.shared.exceptions import ScoringUnavailableError
 from services.shared.schemas import SubmissionAnalysis
@@ -65,7 +65,7 @@ async def synthesize(
     degraded = bool(result.degraded_reasons)
     # a rejected narrative is routine with a small model, so it can't share an
     # outcome with outages or it would keep their alert firing
-    rejected_only = result.degraded_reasons == [SCORE_MISMATCH]
+    rejected_only = degraded and REJECTIONS.issuperset(result.degraded_reasons)
     outcome = "rejected" if rejected_only else "degraded" if degraded else "full"
     metrics.syntheses.labels(outcome).inc()
     for reason in result.degraded_reasons:
