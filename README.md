@@ -6,6 +6,14 @@ It runs the way a production system should: every request is traced, SLOs have a
 
 **Live demo (demo mode):** [aria-pi-blond.vercel.app](https://aria-pi-blond.vercel.app)
 
+![ARIA reads a PDF, scores it, explains the score, finds similar policies and writes a narrative](docs/screenshots/walkthrough.gif)
+
+**When the language model can't be reached**, ARIA still returns the score, the reasons and the similar cases, and says what is missing:
+
+![ARIA returns a partial analysis while the language model is unreachable](docs/screenshots/llm-outage.gif)
+
+Both were recorded from the running app with `llama3.2:3b` on Ollama and the [sample submission](data/sample_submission.pdf). The 14 second wait in the first is shortened, and the captions were added for the recording. The property policies shown are invented, because the real ones come from a public fund's records that aren't stored here.
+
 ---
 
 ## Highlights
