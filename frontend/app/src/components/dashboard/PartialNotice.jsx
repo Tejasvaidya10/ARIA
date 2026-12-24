@@ -24,7 +24,7 @@ export default function PartialNotice({ data }) {
       {messages.map((message) => (
         <p key={message} className="mt-1">{message}</p>
       ))}
-      <p className="mt-1">The risk score is not affected. Review this submission before making a decision.</p>
+      <p className="mt-1">This doesn't change the risk score. Review this submission before making a decision.</p>
     </div>
   )
 }

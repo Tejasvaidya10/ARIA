@@ -188,7 +188,7 @@ Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $
   - `COVERAGE_TYPE` (general liability, umbrella, property)
   - `PROPERTY_TYPE` (warehouse, commercial, residential)
   - `POLICY_NUMBER`, `DATE`, `ORG`, `GPE`, `CARDINAL`
-- Reads the three facts the risk model needs from the text: `INSURED_VALUE`, `DEDUCTIBLE` and `CLAIM_HISTORY`. A fact the document doesn't state is left out, not guessed
+- Reads the three facts the risk model needs from the text: `INSURED_VALUE`, `DEDUCTIBLE` and `CLAIM_HISTORY`. A fact the document doesn't state, or states ambiguously, is left out, not guessed. The app lists any that weren't found
 - Outputs an `entity_summary` dict used by all downstream stages
 
 ### Stage 2: Prediction (XGBoost + SHAP)
@@ -622,6 +622,7 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 - The failure tests use a canned LLM reply so there is enough traffic to measure. They show how ARIA handles faults, not model speed.
 - The risk model learned from Wisconsin local governments, not private businesses, and from 2006 to 2010. Read scores for other kinds of property as a demonstration, not underwriting advice.
 - It covers building and contents claims only. A liability, cyber or motor submission gets the average score, about 30%, with no reasons listed. So does any submission whose value, deductible and claim history can't be read. The model writing the narrative is told to say so and to list the missing facts.
+- Insured value, deductible and claim history are read with patterns, so an unusual wording can be missed. On 26 short texts written before the patterns were extended, 12 of 22 stated facts were found (5 before) and none was read wrongly (2 before).
 - Small insureds with repeated claims still score LOW, because few such policies in the fund went on to claim.
 - Similar cases are matched on wording, so their insured values can be far from the submission's.
 

@@ -13,10 +13,11 @@ CLAIM_HISTORY = "CLAIM_HISTORY"
 _HISTORY = re.compile(r"(\d+) claims? in (\d+) years?")
 
 
-def write_claim_history(claims: int, years: int, cost: float) -> str:
+def write_claim_history(claims: int, years: int, cost: float | None) -> str:
     claim_word = "claim" if claims == 1 else "claims"
     year_word = "year" if years == 1 else "years"
-    return f"{claims} {claim_word} in {years} {year_word}, ${cost:,.0f} total"
+    total = "" if cost is None else f", ${cost:,.0f} total"
+    return f"{claims} {claim_word} in {years} {year_word}{total}"
 
 
 def read_claims_per_year(text: str) -> float | None:
