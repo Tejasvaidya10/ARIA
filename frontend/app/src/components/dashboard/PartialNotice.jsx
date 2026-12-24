@@ -8,8 +8,11 @@ export default function PartialNotice({ data }) {
   if (missing.narrativeUnavailable) {
     messages.push("The language model didn't return a usable answer, so the narrative is a standard summary of the risk score.")
   }
-  if (missing.narrativeRejected) {
+  if (missing.scoreMismatch) {
     messages.push("The written narrative didn't clearly match the risk score, so a standard summary replaced it.")
+  }
+  if (missing.unsupportedAmount) {
+    messages.push("The written narrative gave a dollar amount that doesn't match the document, the score or the similar cases, so a standard summary replaced it.")
   }
   if (missing.cases) {
     messages.push("Similar past cases couldn't be retrieved.")

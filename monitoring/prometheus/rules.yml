@@ -91,5 +91,5 @@ groups:
         labels:
           severity: ticket
         annotations:
-          summary: "{{ $value | humanizePercentage }} of narratives didn't match the risk score and were replaced"
+          summary: "{{ $value | humanizePercentage }} of narratives failed the score or amount check and were replaced"
           runbook: docs/runbook.md#narrativesrejected
