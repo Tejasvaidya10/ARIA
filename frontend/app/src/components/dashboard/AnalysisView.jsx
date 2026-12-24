@@ -2,6 +2,7 @@ import { missingParts } from '@/lib/partial'
 import KpiCards from './KpiCards'
 import ShapFactors from './ShapFactors'
 import EntitiesCard from './EntitiesCard'
+import MissingFactsNotice from './MissingFactsNotice'
 import NarrativeCard from './NarrativeCard'
 import SimilarCases from './SimilarCases'
 import PartialNotice from './PartialNotice'
@@ -13,6 +14,7 @@ export default function AnalysisView({ data }) {
   return (
     <div className="fade-in">
       <PartialNotice data={data} />
+      <MissingFactsNotice entities={data.entities} />
       <KpiCards data={data} />
 
       <div className="grid grid-cols-3 gap-5">

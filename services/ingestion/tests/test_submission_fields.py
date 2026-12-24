@@ -64,3 +64,79 @@ def test_deductible(text: str, expected: list[str] | None) -> None:
 def test_claim_history(text: str, expected: str | None) -> None:
     history = read_submission_fields(text).get("CLAIM_HISTORY")
     assert history == ([expected] if expected else None)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Total insured value: $48,500,000. Deductible: $10,000.\nClaim history: 5 claims in 5 "
+            "years, $212,000 total. Causes were water damage in March 2022, hail\ndamage in June "
+            "2023 and vandalism in October 2024.",
+            ("$48,500,000", "$10,000", "5 claims in 5 years, $212,000 total"),
+        ),
+        (
+            "Buildings: village hall and a garage built in 1987. Sum insured: $6,200,000\nwith a "
+            "deductible of $1,000.\nClaim history: 1 claim in 4 years, $4,300 total, for lightning.",
+            ("$6,200,000", "$1,000", "1 claim in 4 years, $4,300 total"),
+        ),
+        (
+            "Building insured value: $3,400,000. Deductible: $5,000.\nClaim history: 2 claims in 5 "
+            "years, $61,500 total. A kitchen fire on May 3, 2021 and hail damage on April\n19, "
+            "2024, both handled by State Farm.",
+            ("$3,400,000", "$5,000", "2 claims in 5 years, $61,500 total"),
+        ),
+        (
+            "wants commercial property cover for an office building at 900 Harbor Drive. Insured "
+            "value: $22,000,000. Deductible:\n$25,000.",
+            ("$22,000,000", "$25,000", None),
+        ),
+    ],
+    ids=["school", "village", "motel", "office"],
+)
+def test_facts_written_as_sentences(text: str, expected: tuple[str | None, ...]) -> None:
+    fields = read_submission_fields(text)
+    found = [fields.get(k) for k in ("INSURED_VALUE", "DEDUCTIBLE", "CLAIM_HISTORY")]
+    assert found == [[value] if value else None for value in expected]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Limit of insurance: $1,000,000 per occurrence, $2,000,000 aggregate",
+        "Public Liability\nSum insured: $10,000,000",
+        "Fleet insured value: $420,000",
+        "The van is insured for $30,000.",
+        "Expiring insured value: $5,000,000",
+        "Insured value (2024): $5,000,000\nInsured value (2025): $6,000,000",
+        "Insured value   Deductible\n$3,000,000   $10,000",
+        "Total paid losses: $212,000",
+        "The insured loss was $350,000",
+    ],
+)
+def test_other_amounts_are_not_read_as_insured_value_or_deductible(text: str) -> None:
+    fields = read_submission_fields(text)
+    assert "INSURED_VALUE" not in fields
+    assert "DEDUCTIBLE" not in fields
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("They had four losses over the past six years.", "4 claims in 6 years"),
+        ("In the past ten years they filed only one claim.", "1 claim in 10 years"),
+        ("Claim history (3 years): 2 claims", "2 claims in 3 years"),
+        (
+            "Claim history: 2 claims in 5 years\n2021: fire, $9k\n2024: hail, $1k",
+            "2 claims in 5 years, $10,000 total",
+        ),
+        ("Our agency handled 24 claims in 5 years.", None),
+        ("Auto claim history: 4 claims in 3 years", None),
+        ("Claim history: 1 claim since 2022", None),
+        ("1 claim in 3 years. 6 claims in 10 years.", None),
+        ("No open claims at present.", None),
+    ],
+)
+def test_claim_counts_in_prose(text: str, expected: str | None) -> None:
+    history = read_submission_fields(text).get("CLAIM_HISTORY")
+    assert history == ([expected] if expected else None)
