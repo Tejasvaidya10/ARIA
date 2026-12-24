@@ -10,6 +10,7 @@ different URLs. Faults are switched at runtime through the control port:
 import asyncio
 import json
 import os
+import re
 from typing import Any, Literal
 
 import httpx
@@ -31,11 +32,18 @@ TARGETS = {
 # instead of Ollama. A laptop model manages about 3 requests a minute, too few
 # to measure rates or alerts with.
 CANNED_SECONDS = float(os.environ.get("LLM_CANNED_SECONDS", "0"))
-CANNED_REPLY = {
-    "response": "## Assessment\n\nCanned narrative used for load tests. " * 10,
-    "prompt_eval_count": 1100,
-    "eval_count": 650,
-}
+
+
+def canned_reply(request_body: bytes) -> dict[str, Any]:
+    """A fixed narrative with the prompt's risk tier, which the LLM service checks for."""
+    prompt = json.loads(request_body or b"{}").get("prompt", "")
+    tier = re.search(r'"risk_tier": "(\w+)"', prompt)
+    stated = f"The risk tier is {tier[1]}. " if tier else ""
+    return {
+        "response": f"## Assessment\n\n{stated}" + "Canned narrative used for load tests. " * 10,
+        "prompt_eval_count": 1100,
+        "eval_count": 650,
+    }
 
 
 class Fault(BaseModel):
@@ -86,7 +94,7 @@ class Target:
 
         if self.name == "llm" and CANNED_SECONDS:
             await asyncio.sleep(CANNED_SECONDS)
-            reply = dict(CANNED_REPLY)
+            reply = canned_reply(await request.body())
             if fault.mode == "token_spike":
                 reply["prompt_eval_count"] = 1100 * fault.multiplier
                 reply["eval_count"] = 650 * fault.multiplier

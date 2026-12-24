@@ -1,33 +1,70 @@
 {
   "submission_id": "ARIA-2024-0431",
-  "filename": "multi_vehicle_collision_report.pdf",
+  "filename": "county_government.pdf",
   "risk_tier": "CRITICAL",
-  "risk_probability": 0.8791,
-  "predicted_claim_amount": 57239,
+  "risk_probability": 0.9757,
+  "predicted_claim_amount": 70209,
   "key_risk_factors": [
-    { "name": "Bodily injuries reported", "shap_value": 1.24, "direction": "increases_risk" },
-    { "name": "Vehicles involved", "shap_value": 0.89, "direction": "increases_risk" },
-    { "name": "Highest monetary value", "shap_value": 0.72, "direction": "increases_risk" },
-    { "name": "Police contacted", "shap_value": 0.45, "direction": "increases_risk" },
-    { "name": "Witness count", "shap_value": -0.18, "direction": "decreases_risk" }
+    {
+      "name": "Prior claims per year",
+      "shap_value": 3.170698,
+      "direction": "increases_risk"
+    },
+    {
+      "name": "Insured value",
+      "shap_value": 1.793087,
+      "direction": "increases_risk"
+    },
+    {
+      "name": "Deductible",
+      "shap_value": -0.426224,
+      "direction": "decreases_risk"
+    }
   ],
-  "underwriter_narrative": "## Risk Assessment Summary\n\nThis submission presents a **CRITICAL risk** profile with a predicted claim probability of 87.9%. The multi-vehicle collision involves significant bodily injuries and substantial property damage across multiple parties.\n\n## Key Concerns\n\n- **Multiple bodily injuries**: Three parties reporting injuries significantly elevates liability exposure and potential for litigation\n- **Multi-vehicle involvement**: Four vehicles involved creates complex liability determination and cross-claim potential\n- **High monetary exposure**: Combined vehicle damages and medical costs projected to exceed $50,000\n- **Potential subrogation complexity**: Multiple insurers involved increases administrative burden\n\n## Mitigating Factors\n\n- Multiple witnesses present may aid in liability determination\n- Police report provides documented evidence chain\n- No fatalities reported reduces maximum exposure ceiling\n\n## Historical Comparison\n\nMulti-vehicle collisions with bodily injuries represent the highest-severity category in our claims database. Historical data shows 78% of similar cases exceed initial reserve estimates. SEC EDGAR filings from Allstate and Chubb highlight increasing severity trends in multi-party auto claims.\n\n## Recommendation\n\n**Flag for Senior Review** — This submission requires immediate escalation to senior underwriting team. Recommend establishing elevated reserves, engaging legal counsel for potential litigation, and initiating early settlement discussions where possible.",
+  "underwriter_narrative": "## Risk Assessment Summary\n\nThis submission is **CRITICAL risk**, with a 97.6% chance of a building or contents claim in a year. It covers a county government insured for $410,000,000.\n\n## Key Concerns\n\n- **Prior claims per year**: 38 claims in five years, $2,900,000 in total\n- **Insured value**: a very large estate exposed to wind, lightning and fire\n\n## Mitigating Factors\n\n- **Deductible**: $5,000 lowers the risk slightly, but not enough to matter at this size\n\n## Historical Comparison\n\nThe retrieved filings are general insurer disclosures and add little to this decision.\n\n## Recommendation\n\n**Decline at the current terms**. Claims are close to certain, so reconsider with a much higher deductible and pricing based on the loss record. The model's typical yearly claim cost is about $70,209, well below this county's own record.",
   "similar_cases": [
-    { "policy_id": "PLY-2024-00431", "similarity_score": 0.94, "summary": "Multi-vehicle collision, 3 vehicles, bodily injury, severity: total loss", "outcome": "Claim: $62,800" },
-    { "policy_id": "PLY-2023-01102", "similarity_score": 0.91, "summary": "Multi-vehicle pileup, highway, multiple injuries, severity: critical", "outcome": "Claim: $89,300" },
-    { "policy_id": "PLY-2023-00678", "similarity_score": 0.85, "summary": "Two-vehicle collision, pedestrian injury, severity: major damage", "outcome": "Claim: $47,500" },
-    { "policy_id": "EDGAR-ALLSTATE-0567", "similarity_score": 0.77, "summary": "Multi-party auto liability trends and reserve strengthening disclosures", "outcome": "SEC Filing: Allstate 10-K" },
-    { "policy_id": "EDGAR-CHUBB-0234", "similarity_score": 0.72, "summary": "Bodily injury severity trends in personal auto lines", "outcome": "SEC Filing: Chubb 10-K" }
+    {
+      "policy_id": "EDGAR-TRAVELERS-0912",
+      "similarity_score": 0.5538,
+      "summary": "NORP: Complex; COVERAGE_TYPE: general liability, business interruption; ORG: Company; MONEY: $1.70 billion; DATE: December 31, 2025; WORK_OF_ART: Asbestos Claims and Litigation",
+      "outcome": "10-K risk disclosure from Travelers"
+    },
+    {
+      "policy_id": "EDGAR-TRAVELERS-1125",
+      "similarity_score": 0.5401,
+      "summary": "ORG: SUBSIDIARIES Supplementary Information Concerning Property-Casualty Insurance Operations, the Report of Independent Registered Public Accounting Firm; CARDINAL: 1, millions, 939; DATE: 2023-2025;",
+      "outcome": "10-K risk disclosure from Travelers"
+    },
+    {
+      "policy_id": "EDGAR-TRAVELERS-1028",
+      "similarity_score": 0.5378,
+      "summary": "DATE: 2024, recent accident years, 2023; MONEY: $ 490 million, $ 38 million, $ 143 million; ORG: Company, Business Insurance, Bond & Specialty Insurance; COVERAGE_TYPE: general liability, workers' com",
+      "outcome": "10-K risk disclosure from Travelers"
+    }
   ],
-  "confidence_score": 0.541,
+  "confidence_score": 0.9514,
   "processing_time_ms": 3201,
   "entities": {
-    "PERIL": ["multi-vehicle collision", "bodily injury"],
-    "COVERAGE_TYPE": ["personal auto liability", "medical payments", "uninsured motorist"],
-    "MONEY": ["$35,000", "$22,000", "$18,500"],
-    "PROPERTY_TYPE": [],
-    "VEHICLE": ["2022 Toyota Camry", "2021 Ford F-150", "2023 BMW X3", "2020 Honda CR-V"],
-    "INJURY": ["whiplash", "fractured wrist", "concussion"]
+    "INSURED_VALUE": [
+      "$410,000,000"
+    ],
+    "PERIL": [
+      "wind damage",
+      "lightning",
+      "fire"
+    ],
+    "COVERAGE_TYPE": [
+      "building and contents"
+    ],
+    "PROPERTY_TYPE": [
+      "county offices"
+    ],
+    "DEDUCTIBLE": [
+      "$5,000"
+    ],
+    "CLAIM_HISTORY": [
+      "38 claims in 5 years, $2,900,000 total"
+    ]
   },
   "pipeline_trace": {
     "ingestion_ms": 187,

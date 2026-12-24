@@ -112,6 +112,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v2.51.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v2.51.0 test rules /etc/prometheus/rules_test.yml
 
   terraform:
     runs-on: ubuntu-latest

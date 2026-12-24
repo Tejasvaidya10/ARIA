@@ -12,7 +12,7 @@ from services.ingestion.core.schemas import (
     InsuranceEntity,
     PageExtraction,
 )
-from services.ingestion.services import ner_extractor, text_extractor
+from services.ingestion.services import ner_extractor, submission_fields, text_extractor
 
 
 def create_spark_session(settings: IngestionSettings) -> SparkSession:
@@ -89,6 +89,9 @@ def run_extraction_pipeline(
         full_text=full_text,
         pages=pages,
         entities=deduped,
-        entity_summary=ner_extractor.summarize_entities(deduped),
+        entity_summary={
+            **ner_extractor.summarize_entities(deduped),
+            **submission_fields.read_submission_fields(full_text),
+        },
         processing_time_ms=round((time.perf_counter() - start) * 1000, 2),
     )

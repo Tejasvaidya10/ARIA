@@ -1,238 +1,117 @@
-"""Train XGBoost models on real Kaggle Auto Insurance Claims data.
+"""Train the risk models on the Wisconsin property fund.
 
-Reads data/raw/insurance_claims.csv (Kaggle: buntyshah/auto-insurance-claims-data),
-converts each row into an NER-style entity summary, runs it through the same
-feature_engineer used at inference time, and trains two models:
+    models/xgboost/claim_probability.json  chance of a building or contents claim in a year
+    models/xgboost/claim_severity.json     typical cost of that year's claims if there are any
 
-  models/xgboost/claim_probability.json  (binary: will a claim be high-cost?)
-  models/xgboost/claim_severity.json     (regression: total claim amount in $)
-
-This ensures the models train on features shaped exactly like what the prediction
-service sees in production when processing real NER output from PDFs.
+Records go through the same entity summary and extract_features() as a PDF does.
+One policyholder in five is held out, and the scores printed are for those.
 
 Usage:
     python -m scripts.train_xgboost
 """
 
-import csv
 from pathlib import Path
 
 import numpy as np
 import xgboost as xgb
-from sklearn.metrics import roc_auc_score
+from scripts.property_fund import PolicyYear, load
+from sklearn.metrics import brier_score_loss, roc_auc_score
+from sklearn.model_selection import GroupKFold
 
 from services.prediction.core.constants import FEATURE_NAMES
 from services.prediction.services.feature_engineer import extract_features
 
-DATA_PATH = Path("data/raw/insurance_claims.csv")
 OUTPUT_DIR = Path("models/xgboost")
+SEED = 42
 
-# Incident types map to "perils" the NER pipeline would extract
-INCIDENT_TO_PERILS = {
-    "Single Vehicle Collision": ["collision"],
-    "Vehicle Theft": ["theft"],
-    "Multi-vehicle Collision": ["collision", "multi-vehicle"],
-    "Parked Car": ["vandalism"],
+# More value or more past claims can't lower the risk, and a higher deductible can't raise it.
+DIRECTIONS = {
+    "insured_value": 1,
+    "deductible": -1,
+    "prior_claims_per_year": 1,
 }
+PARAMS = {
+    "max_depth": 3,
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "min_child_weight": 20,
+    "monotone_constraints": "(" + ",".join(str(DIRECTIONS[f]) for f in FEATURE_NAMES) + ")",
+    "seed": SEED,
+}
+PROBABILITY = {**PARAMS, "objective": "binary:logistic"}
+SEVERITY = {**PARAMS, "objective": "reg:quantileerror", "quantile_alpha": 0.5}
+ROUNDS = 200
+MASKED_COPIES = 3
+MASK_SHARE = 0.4
 
 
-def row_to_entity_summary(row: dict[str, str]) -> dict[str, list[str]]:
-    """Convert a CSV row into the entity summary format NER would produce.
+def with_missing_facts(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Add copies with facts blanked at random.
 
-    Only uses pre-claim information — nothing derived from incident_severity
-    (the target variable) to avoid data leakage.
+    The fund's records are complete but submissions often aren't. Without this,
+    a submission that leaves out its deductible gets a badly skewed probability.
     """
-    entities: dict[str, list[str]] = {}
-
-    # Perils from incident type
-    incident_type = row.get("incident_type", "")
-    perils = INCIDENT_TO_PERILS.get(incident_type, [])
-    if row.get("property_damage", "").upper() == "YES":
-        perils = [*perils, "property damage"]
-    if perils:
-        entities["PERIL"] = perils
-
-    # Coverage info from policy fields
-    coverages = []
-    csl = row.get("policy_csl", "")
-    if csl:
-        coverages.append(f"CSL {csl}")
-    deductible = row.get("policy_deductable", "")
-    if deductible and deductible != "?":
-        coverages.append(f"deductible ${deductible}")
-    umbrella = int(row.get("umbrella_limit", "0") or "0")
-    if umbrella > 0:
-        coverages.append(f"umbrella ${umbrella:,}")
-    if coverages:
-        entities["COVERAGE_TYPE"] = coverages
-
-    # Money values — only include info available BEFORE the claim outcome.
-    # total_claim_amount is the target, so including it would be data leakage.
-    money = []
-    premium = row.get("policy_annual_premium", "")
-    if premium and premium != "?":
-        money.append(f"${float(premium):,.2f}")
-    capital_gains = row.get("capital-gains", "")
-    if capital_gains and capital_gains != "?" and float(capital_gains) > 0:
-        money.append(f"${float(capital_gains):,.0f}")
-    if money:
-        entities["MONEY"] = money
-
-    # Vehicle with year for age calculation
-    make = row.get("auto_make", "")
-    model = row.get("auto_model", "")
-    year = row.get("auto_year", "")
-    if make:
-        vehicle_str = f"{make} {model}".strip()
-        if year:
-            vehicle_str += f" ({year})"
-        entities["VEHICLE"] = [vehicle_str]
-
-    # Injury information — would appear in any incident report
-    injuries = row.get("bodily_injuries", "0")
-    if injuries and injuries != "?" and int(injuries) > 0:
-        entities["INJURY"] = [f"{injuries} bodily injuries"]
-
-    # Incident details — facts a claims adjuster or NER pipeline would extract
-    details = []
-    num_vehicles = row.get("number_of_vehicles_involved", "1")
-    if num_vehicles and num_vehicles != "?" and int(num_vehicles) > 1:
-        details.append(f"{num_vehicles} vehicles involved")
-    witnesses = row.get("witnesses", "0")
-    if witnesses and witnesses != "?" and int(witnesses) > 0:
-        details.append(f"{witnesses} witnesses")
-    authority = row.get("authorities_contacted", "")
-    if authority and authority.lower() in ("police", "fire", "ambulance"):
-        details.append(f"{authority.lower()} contacted")
-    if details:
-        entities["INCIDENT_DETAIL"] = details
-
-    return entities
+    rng = np.random.default_rng(SEED)
+    copies = np.repeat(x[None], MASKED_COPIES, axis=0).reshape(-1, x.shape[1])
+    copies[rng.random(copies.shape) < MASK_SHARE] = np.nan
+    return np.concatenate([x, copies]), np.tile(y, MASKED_COPIES + 1)
 
 
-# Map incident_severity to a binary target.
-# HIGH risk = Major Damage or Total Loss (would be scored HIGH/CRITICAL).
-# LOW risk = Trivial Damage or Minor Damage (would be scored LOW/MODERATE).
-SEVERITY_TO_RISK = {
-    "Trivial Damage": 0.0,
-    "Minor Damage": 0.0,
-    "Major Damage": 1.0,
-    "Total Loss": 1.0,
-}
+def fit(params: dict[str, object], x: np.ndarray, y: np.ndarray) -> xgb.Booster:
+    x, y = with_missing_facts(x, y)
+    return xgb.train(params, xgb.DMatrix(x, label=y, feature_names=FEATURE_NAMES), ROUNDS)
 
 
-def load_kaggle_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Load real insurance claims and convert to feature vectors."""
-    features_list = []
-    y_cls_list = []
-    y_sev_list = []
-
-    with open(DATA_PATH) as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            entity_summary = row_to_entity_summary(row)
-            feature_vec = extract_features(entity_summary)
-            features_list.append(feature_vec)
-
-            # Classification target: is this a severe incident?
-            # Based on incident_severity directly, not dollar amounts.
-            severity = row.get("incident_severity", "")
-            y_cls_list.append(SEVERITY_TO_RISK.get(severity, 0.0))
-
-            total_claim = float(row.get("total_claim_amount", "0") or "0")
-            y_sev_list.append(total_claim)
-
-    features = np.array(features_list)
-    y_cls = np.array(y_cls_list)
-    y_sev = np.array(y_sev_list)
-
-    high_risk = int(y_cls.sum())
-    print(f"  high-risk samples (Major/Total Loss): {high_risk} ({high_risk / len(y_cls):.1%})")
-    print(f"  low-risk samples (Trivial/Minor): {len(y_cls) - high_risk}")
-
-    return features, y_cls, y_sev
+def predict(model: xgb.Booster, x: np.ndarray) -> np.ndarray:
+    return model.predict(xgb.DMatrix(x, feature_names=FEATURE_NAMES))
 
 
-def train_models(features: np.ndarray, y_cls: np.ndarray, y_sev: np.ndarray) -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+def features(records: list[PolicyYear]) -> np.ndarray:
+    return np.array([extract_features(r.entity_summary()) for r in records])
 
-    n = len(features)
-    split = int(n * 0.8)
-    idx = np.arange(n)
-    np.random.default_rng(42).shuffle(idx)
-    train_idx, test_idx = idx[:split], idx[split:]
 
-    # --- Classification model (high-cost claim prediction) ---
-    dtrain = xgb.DMatrix(features[train_idx], label=y_cls[train_idx], feature_names=FEATURE_NAMES)
-    dtest = xgb.DMatrix(features[test_idx], label=y_cls[test_idx], feature_names=FEATURE_NAMES)
+def cross_validate(records: list[PolicyYear]) -> list[float]:
+    """AUC on five folds that never share a policyholder."""
+    x = features(records)
+    y = np.array([r.claims > 0 for r in records], dtype=float)
+    groups = [r.policy for r in records]
+    folds = GroupKFold(5, shuffle=True, random_state=SEED).split(x, groups=groups)
+    return [
+        roc_auc_score(y[te], predict(fit(PROBABILITY, x[tr], y[tr]), x[te])) for tr, te in folds
+    ]
 
-    cls_params = {
-        "objective": "binary:logistic",
-        "eval_metric": "logloss",
-        "max_depth": 6,
-        "learning_rate": 0.1,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
-        "seed": 42,
-    }
-    model_cls = xgb.train(cls_params, dtrain, num_boost_round=200, verbose_eval=False)
 
-    preds = model_cls.predict(dtest)
-    auc = roc_auc_score(y_cls[test_idx], preds)
-    print(f"  classification AUC: {auc:.4f}")
+def main() -> None:
+    records = load()
+    train = [r for r in records if not r.held_out]
+    test = [r for r in records if r.held_out]
+    print(f"{len(train):,} policy years to train on, {len(test):,} held out")
 
-    cls_path = OUTPUT_DIR / "claim_probability.json"
-    model_cls.save_model(str(cls_path))
-    print(f"  saved: {cls_path}")
+    aucs = cross_validate(records)
+    print(f"cross-validated AUC: {np.mean(aucs):.3f} ({min(aucs):.3f} to {max(aucs):.3f})")
 
-    # --- Severity model (total claim amount regression) ---
-    dtrain_sev = xgb.DMatrix(
-        features[train_idx], label=y_sev[train_idx], feature_names=FEATURE_NAMES
+    x_test = features(test)
+    had_claim = np.array([r.claims > 0 for r in test], dtype=float)
+    probability = fit(
+        PROBABILITY, features(train), np.array([r.claims > 0 for r in train], dtype=float)
     )
-    dtest_sev = xgb.DMatrix(features[test_idx], label=y_sev[test_idx], feature_names=FEATURE_NAMES)
+    p = predict(probability, x_test)
+    print(f"held-out AUC: {roc_auc_score(had_claim, p):.3f}")
+    print(f"held-out Brier score: {brier_score_loss(had_claim, p):.3f}")
 
-    sev_params = {
-        "objective": "reg:squarederror",
-        "eval_metric": "rmse",
-        "max_depth": 6,
-        "learning_rate": 0.1,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
-        "seed": 42,
-    }
-    model_sev = xgb.train(sev_params, dtrain_sev, num_boost_round=200, verbose_eval=False)
+    # some claims closed without payment
+    paid = [r for r in train if r.claim_cost > 0]
+    severity = fit(SEVERITY, features(paid), np.array([r.claim_cost for r in paid]))
+    paid_test = [r for r in test if r.claim_cost > 0]
+    ratio = predict(severity, features(paid_test)) / np.array([r.claim_cost for r in paid_test])
+    print(f"held-out claim cost within 3x: {np.mean((ratio > 1 / 3) & (ratio < 3)):.0%}")
 
-    sev_preds = model_sev.predict(dtest_sev)
-    rmse = np.sqrt(np.mean((y_sev[test_idx] - sev_preds) ** 2))
-    mae = np.mean(np.abs(y_sev[test_idx] - sev_preds))
-    print(f"  severity RMSE: ${rmse:,.0f}")
-    print(f"  severity MAE: ${mae:,.0f}")
-
-    sev_path = OUTPUT_DIR / "claim_severity.json"
-    model_sev.save_model(str(sev_path))
-    print(f"  saved: {sev_path}")
-
-    # Validate SHAP works
-    import shap
-
-    explainer = shap.TreeExplainer(model_cls)
-    sample = dtest.slice([0])
-    shap_values = explainer.shap_values(sample)
-    top_idx = int(np.argmax(np.abs(shap_values[0])))
-    print(f"  SHAP validation passed. Top feature: {FEATURE_NAMES[top_idx]}")
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    probability.save_model(OUTPUT_DIR / "claim_probability.json")
+    severity.save_model(OUTPUT_DIR / "claim_severity.json")
+    print(f"saved to {OUTPUT_DIR}/")
 
 
 if __name__ == "__main__":
-    if not DATA_PATH.exists():
-        print(f"Error: {DATA_PATH} not found.")
-        print(
-            "Download it first: kaggle datasets download -d buntyshah/auto-insurance-claims-data -p data/raw/ --unzip"
-        )
-        raise SystemExit(1)
-
-    print("Loading Kaggle Auto Insurance Claims data...")
-    features, y_cls, y_sev = load_kaggle_data()
-    print(f"  loaded {len(features)} claims, {len(FEATURE_NAMES)} features")
-    print("Training XGBoost models on real data...")
-    train_models(features, y_cls, y_sev)
-    print("Done.")
+    main()

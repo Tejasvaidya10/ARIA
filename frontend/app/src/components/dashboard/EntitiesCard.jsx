@@ -3,6 +3,9 @@ const ENTITY_STYLES = {
   COVERAGE_TYPE: 'bg-blue-50 text-blue-600',
   MONEY: 'bg-emerald-50 text-emerald-600',
   PROPERTY_TYPE: 'bg-amber-50 text-amber-600',
+  INSURED_VALUE: 'bg-emerald-50 text-emerald-600',
+  DEDUCTIBLE: 'bg-emerald-50 text-emerald-600',
+  CLAIM_HISTORY: 'bg-orange-50 text-orange-600',
   VEHICLE: 'bg-indigo-50 text-indigo-600',
   INJURY: 'bg-pink-50 text-pink-600',
 }
@@ -12,6 +15,9 @@ const ENTITY_LABELS = {
   COVERAGE_TYPE: 'Coverage',
   MONEY: 'Money',
   PROPERTY_TYPE: 'Property',
+  INSURED_VALUE: 'Insured value',
+  DEDUCTIBLE: 'Deductible',
+  CLAIM_HISTORY: 'Claim history',
   VEHICLE: 'Vehicle',
   INJURY: 'Injury',
 }

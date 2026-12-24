@@ -1,34 +1,34 @@
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import EvalMetricCards from '@/components/eval/EvalMetricCards'
-import EvalCaseTable from '@/components/eval/EvalCaseTable'
+import EvalTierTable from '@/components/eval/EvalTierTable'
 import evalReport from '@/data/eval-report.json'
 import { formatMs } from '@/lib/formatters'
 
 export default function EvalPage() {
-  const { metrics, cases, total_cases } = evalReport
+  const { sample, tiers } = evalReport
 
   return (
     <DashboardLayout
-      title="Pipeline Evaluation"
-      subtitle={`${total_cases} test cases — seed=42`}
+      title="Risk Model Evaluation"
+      subtitle={`${evalReport.held_out_policy_years.toLocaleString()} policy years from ${evalReport.held_out_policyholders} policyholders the model never saw`}
       view="eval"
       onViewChange={() => {}}
     >
       <div className="fade-in">
-        <EvalMetricCards metrics={metrics} totalCases={total_cases} />
+        <EvalMetricCards report={evalReport} />
 
         {/* Stats row */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="card p-4 flex items-center justify-between">
             <span className="text-sm text-ink-500">Mean RAG Similarity</span>
             <span className="text-sm font-semibold font-mono brand-gradient-text">
-              {(metrics.mean_rag_similarity * 100).toFixed(1)}%
+              {(sample.mean_rag_similarity * 100).toFixed(1)}%
             </span>
           </div>
           <div className="card p-4 flex items-center justify-between">
             <span className="text-sm text-ink-500">Mean Processing Time</span>
             <span className="text-sm font-semibold font-mono brand-gradient-text">
-              {formatMs(metrics.mean_processing_time_ms)}
+              {formatMs(sample.mean_processing_time_ms)}
             </span>
           </div>
           <div className="card p-4 flex items-center justify-between">
@@ -39,7 +39,7 @@ export default function EvalPage() {
           </div>
         </div>
 
-        <EvalCaseTable cases={cases} />
+        <EvalTierTable tiers={tiers} />
       </div>
     </DashboardLayout>
   )

@@ -4,7 +4,7 @@ from services.llm.services.guardrails import BreakerState
 
 syntheses = Counter(
     "aria_synthesis_total",
-    "Synthesis requests by outcome: full, degraded or failed",
+    "Synthesis requests by outcome: full, rejected (narrative replaced), degraded or failed",
     ["outcome"],
 )
 degraded_reasons = Counter(

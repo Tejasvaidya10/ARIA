@@ -45,7 +45,8 @@ def test_full_pipeline_synthesizes_narrative(routed_llm_client: TestClient) -> N
     assert data["risk_tier"] in ["LOW", "MODERATE", "HIGH", "CRITICAL"]
     assert 0.0 <= data["risk_probability"] <= 1.0
     assert isinstance(data["similar_cases"], list)
-    assert len(data["underwriter_narrative"]) > 0
+    assert data["underwriter_narrative"].startswith("Integration test narrative")
+    assert data["degraded_reasons"] == []
     assert data["processing_time_ms"] > 0
 
 

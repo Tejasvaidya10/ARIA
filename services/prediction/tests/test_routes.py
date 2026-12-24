@@ -29,10 +29,10 @@ def test_predict_with_entities(client) -> None:  # type: ignore[no-untyped-def]
             "submission_id": "test-123",
             "entity_summary": {
                 "PERIL": ["fire", "flood"],
-                "MONEY": ["$50,000", "$500,000"],
-                "COVERAGE_TYPE": ["commercial general liability"],
                 "PROPERTY_TYPE": ["wood-frame residential"],
-                "CLAIM_STATUS": ["pending review"],
+                "INSURED_VALUE": ["$500,000"],
+                "DEDUCTIBLE": ["$1,000"],
+                "CLAIM_HISTORY": ["1 claim in 5 years, $20,000 total"],
             },
         },
     )
@@ -71,7 +71,7 @@ def test_risk_tier_metric_recorded(client: TestClient) -> None:
             "submission_id": "metrics-test",
             "entity_summary": {
                 "PERIL": ["fire"],
-                "MONEY": ["$50,000"],
+                "INSURED_VALUE": ["$500,000"],
             },
         },
     )
@@ -84,7 +84,7 @@ def test_shap_cache_metrics_recorded(client: TestClient) -> None:
         "submission_id": "cache-test",
         "entity_summary": {
             "PERIL": ["fire"],
-            "MONEY": ["$50,000"],
+            "INSURED_VALUE": ["$500,000"],
         },
     }
     client.post("/predict", json=payload)

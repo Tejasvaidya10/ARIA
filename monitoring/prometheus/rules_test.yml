@@ -1,0 +1,70 @@
+# promtool test rules monitoring/prometheus/rules_test.yml
+rule_files:
+  - rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: routine rejections stay quiet
+    interval: 1m
+    input_series:
+      - series: aria_synthesis_total{job="llm", outcome="full"}
+        values: 0+7x40
+      - series: aria_synthesis_total{job="llm", outcome="rejected"}
+        values: 0+1x40
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: SynthesisDegraded
+      - eval_time: 35m
+        alertname: NarrativesRejected
+
+  - name: an outage still fires with routine rejections around it
+    interval: 1m
+    input_series:
+      - series: aria_synthesis_total{job="llm", outcome="full"}
+        values: 0+7x20 140x20
+      - series: aria_synthesis_total{job="llm", outcome="rejected"}
+        values: 0+1x20 20x20
+      - series: aria_synthesis_total{job="llm", outcome="degraded"}
+        values: 0x20 0+8x20
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SynthesisDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: 100% of answers are missing the narrative or similar cases
+              runbook: docs/runbook.md#synthesisdegraded
+      - eval_time: 25m
+        alertname: NarrativesRejected
+
+  - name: a jump in rejections fires its own alert
+    interval: 1m
+    input_series:
+      - series: aria_synthesis_total{job="llm", outcome="full"}
+        values: 0+1x40
+      - series: aria_synthesis_total{job="llm", outcome="rejected"}
+        values: 0+1x40
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: SynthesisDegraded
+      - eval_time: 35m
+        alertname: NarrativesRejected
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: 50% of narratives didn't match the risk score and were replaced
+              runbook: docs/runbook.md#narrativesrejected
+
+  - name: a few answers aren't enough to judge
+    interval: 1m
+    input_series:
+      - series: aria_synthesis_total{job="llm", outcome="full"}
+        values: 0x30 1 2 3 3x10
+      - series: aria_synthesis_total{job="llm", outcome="rejected"}
+        values: 0x30 1 2 3 3x10
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: NarrativesRejected

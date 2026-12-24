@@ -6,7 +6,8 @@
 
 Scoring always runs live. Retrieval runs live when the FAISS index exists.
 The index is built from data that isn't in the repo, so CI replays the search
-results stored with each case instead.
+results stored with each case instead. In those, the SEC filings are real and the
+property policies are invented (IDs from 900001), because the data can't be shared here.
 """
 
 import argparse
@@ -28,6 +29,7 @@ from services.llm.config import LLMSettings
 from services.llm.core.schemas import SynthesisRequest
 from services.llm.services import ollama_provider, tools
 from services.llm.services.orchestrator import run_synthesis
+from services.llm.services.provider import LLMProvider
 
 CASES = Path(__file__).with_name("cases.jsonl")
 INDEX = Path("data/faiss/case_index.faiss")
@@ -55,6 +57,18 @@ class Services(httpx.AsyncBaseTransport):
             entities = json.loads(request.content)["entity_summary"]
             return httpx.Response(200, json=self.recorded[json.dumps(entities)])
         return await self.network.handle_async_request(request)
+
+
+class DraftKeeper:
+    """Remembers what the model wrote, because a rejected narrative is replaced by the template."""
+
+    def __init__(self, provider: LLMProvider) -> None:
+        self.provider = provider
+        self.draft = ""
+
+    async def write_narrative(self, *args: Any) -> str:
+        self.draft = await self.provider.write_narrative(*args)
+        return self.draft
 
 
 @contextmanager
@@ -100,7 +114,8 @@ async def evaluate(
         )
         async with slots:
             start = time.perf_counter()
-            result = await run_synthesis(provider, request, client, settings)
+            keeper = DraftKeeper(provider)
+            result = await run_synthesis(keeper, request, client, settings)
             took = time.perf_counter() - start
         analysis = result.model_dump(mode="json")
         analysis["degraded"] = bool(result.degraded_reasons)
@@ -110,13 +125,16 @@ async def evaluate(
         for name, found in problems.items():
             for problem in found:
                 print(f"        {name}: {problem}", flush=True)
-        return {
+        report = {
             "id": case["id"],
             "passed": passed,
             "problems": {k: v for k, v in problems.items() if v},
             "risk_tier": analysis["risk_tier"],
             "narrative": analysis["underwriter_narrative"],
         }
+        if analysis["degraded"]:
+            report["rejected_draft"] = keeper.draft
+        return report
 
     async with httpx.AsyncClient(transport=transport) as client:
         return await asyncio.gather(*(one(c, client) for c in cases))
@@ -150,7 +168,7 @@ def main() -> int:
     )
     replay = args.replay_search or not INDEX.exists()
     with services(cases, replay) as transport:
-        logging.getLogger().setLevel(logging.ERROR)
+        logging.getLogger().setLevel(logging.WARNING)
         results = asyncio.run(evaluate(cases, transport, settings, args.parallel))
 
     rate = sum(r["passed"] for r in results) / len(results)

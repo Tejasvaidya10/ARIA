@@ -57,6 +57,8 @@ The order of defences on each call:
 3. **Circuit breaker.** Three LLM failures in a row stop all LLM calls for 15 seconds. Then one
    request at a time tests it, and two successes close it.
 4. **Output checks.** Tool replies and narratives must match a schema before they are used.
+   A narrative must also state the scorer's tier and no other, or the template replaces it
+   (`services/llm/services/score_check.py`).
 
 ## Submission intake (Terraform)
 

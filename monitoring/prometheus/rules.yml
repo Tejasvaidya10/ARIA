@@ -27,6 +27,14 @@ groups:
             or 0 * sum(rate(aria_synthesis_total[2m]))
           ) / (sum(rate(aria_synthesis_total[2m])) > 0)
 
+      # Longer than the others, because one rejection among a few answers says nothing
+      - record: aria:rejected_narrative_ratio:rate30m
+        expr: |
+          (
+            sum(rate(aria_synthesis_total{outcome="rejected"}[30m]))
+            or 0 * sum(rate(aria_synthesis_total[30m]))
+          ) / (sum(rate(aria_synthesis_total[30m])) > 0)
+
       - record: aria:estimated_cost_usd_per_request:rate2m
         expr: |
           sum(rate(aria_llm_estimated_cost_usd_total[2m]))
@@ -72,3 +80,16 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of answers are missing the narrative or similar cases"
           runbook: docs/runbook.md#synthesisdegraded
+
+      # llama3.2:3b contradicts its score in about 1 of 9 answers, so this looks
+      # for a clear rise over at least 20 answers.
+      - alert: NarrativesRejected
+        expr: |
+          aria:rejected_narrative_ratio:rate30m > 0.3
+          and sum(increase(aria_synthesis_total[30m])) >= 20
+        for: 30s
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of narratives didn't match the risk score and were replaced"
+          runbook: docs/runbook.md#narrativesrejected

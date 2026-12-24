@@ -5,7 +5,7 @@ into meaningful paragraphs, runs each through the NER pipeline to extract
 entities, embeds them, and appends to the existing FAISS index.
 
 This enriches the RAG service with real corporate risk disclosures, so
-similar-case retrieval includes both historical claims (from Kaggle) and
+similar-case retrieval includes both past policies (from the Wisconsin property fund) and
 regulatory risk context (from 10-K filings).
 
 Usage:
@@ -115,7 +115,7 @@ def main() -> None:
         brief = "; ".join(entity_labels)[:200] if entity_labels else chunk[:200]
 
         record = CaseRecord(
-            case_id=10000 + i,  # offset to avoid collisions with Kaggle cases
+            case_id=10000 + i,  # offset to avoid collisions with property fund cases
             policy_id=f"EDGAR-{source.upper().replace(' ', '-')}-{i:04d}",
             summary=brief,
             outcome=f"10-K risk disclosure from {source}",
@@ -124,7 +124,7 @@ def main() -> None:
         )
         all_records.append(record)
 
-    # Embed chunks using entity text (same format as Kaggle cases)
+    # Embed chunks using entity text (same format as property fund cases)
     print("loading embedding model...")
     model = load_embedding_model("all-MiniLM-L6-v2")
 
