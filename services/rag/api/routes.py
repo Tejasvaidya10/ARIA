@@ -9,7 +9,7 @@ from slowapi.util import get_remote_address
 from services.rag.api.dependencies import get_embedding_model, get_index_manager, get_settings
 from services.rag.config import RAGSettings, configured_rate_limit
 from services.rag.core.schemas import SearchRequest, SearchResponse
-from services.rag.services.embedder import embed_text, entities_to_text
+from services.rag.services.embedder import embed_text, query_text
 from services.rag.services.index_manager import FAISSIndexManager
 
 limiter = Limiter(key_func=get_remote_address)
@@ -28,15 +28,15 @@ def _run_search(
     threshold: float,
 ) -> SearchResponse:
     """Synchronous search logic, meant to run in a thread."""
-    query_text = entities_to_text(request_data.entity_summary)
-    query_vector = embed_text(model, query_text)
+    text = query_text(request_data.entity_summary)
+    query_vector = embed_text(model, text)
     results = manager.search(query_vector, top_k=request_data.top_k, threshold=threshold)
 
     for result in results:
         _rag_similarity.observe(result.similarity_score)
 
     return SearchResponse(
-        query_text=query_text,
+        query_text=text,
         results=results,
         total_indexed=manager.total_indexed,
     )

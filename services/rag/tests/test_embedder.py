@@ -5,6 +5,7 @@ from services.rag.services.embedder import (
     embed_text,
     entities_to_text,
     load_embedding_model,
+    query_text,
 )
 
 
@@ -63,3 +64,19 @@ def test_normalized_vectors() -> None:
     vec = embed_text(model, "warehouse with fire risk")
     norm = float(np.linalg.norm(vec))
     assert abs(norm - 1.0) < 0.01
+
+
+def test_query_text_keeps_only_insurance_details(
+    uploaded_entity_summary: dict[str, list[str]],
+) -> None:
+    text = query_text(uploaded_entity_summary)
+    assert "insured_value: $1,200,000" in text
+    assert "claim_history: 3 claims in 5 years" in text
+    assert "peril: fire" in text
+    for noise in ("Acme", "Houston", "March 2025", "PLY-2025-00312", "Gulf Coast"):
+        assert noise not in text
+
+
+def test_query_text_falls_back_to_everything() -> None:
+    assert query_text({"ORG": ["Acme"], "PERIL": []}) == "org: Acme"
+    assert query_text({}) == "empty submission"

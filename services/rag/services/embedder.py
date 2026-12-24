@@ -8,6 +8,29 @@ _embedding_cache_hits = Counter("aria_embedding_cache_hits_total", "Embedding ca
 _embedding_cache_misses = Counter("aria_embedding_cache_misses_total", "Embedding cache misses")
 
 
+# spaCy's general labels, plus policy numbers. They say who and when, not what the risk is.
+_NOT_ABOUT_THE_RISK = {
+    "CARDINAL",
+    "DATE",
+    "EVENT",
+    "FAC",
+    "GPE",
+    "LANGUAGE",
+    "LAW",
+    "LOC",
+    "NORP",
+    "ORDINAL",
+    "ORG",
+    "PERCENT",
+    "PERSON",
+    "POLICY_NUMBER",
+    "PRODUCT",
+    "QUANTITY",
+    "TIME",
+    "WORK_OF_ART",
+}
+
+
 def load_embedding_model(model_name: str) -> SentenceTransformer:
     """Load a sentence-transformers model.
 
@@ -30,6 +53,16 @@ def entities_to_text(entity_summary: dict[str, list[str]]) -> str:
         for val in values:
             parts.append(f"{label.lower()}: {val}")
     return "; ".join(parts) if parts else "empty submission"
+
+
+def query_text(entity_summary: dict[str, list[str]]) -> str:
+    """Text to search with: the insurance details of a submission.
+
+    A real document is full of names and dates. Left in, they match the names
+    and dates in 10-K filings and push similar policies out of the results.
+    """
+    about_risk = {k: v for k, v in entity_summary.items() if k not in _NOT_ABOUT_THE_RISK and v}
+    return entities_to_text(about_risk or entity_summary)
 
 
 def embed_text(model: SentenceTransformer, text: str) -> np.ndarray:  # type: ignore[type-arg]

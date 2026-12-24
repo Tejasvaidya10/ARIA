@@ -203,7 +203,7 @@ Ollama costs nothing. The same tokens (about 900 in, 640 out) would cost about $
 
 ### Stage 3: RAG (FAISS Vector Search)
 
-- Encodes the entity summary into a 384-dim vector using `all-MiniLM-L6-v2`
+- Encodes the insurance details of the submission into a 384-dim vector using `all-MiniLM-L6-v2`. Names, dates and places are left out, because they match 10-K filings instead of similar policies
 - Searches a FAISS IndexFlatIP index containing 2,101 vectors:
   - 975 past policies from the Wisconsin property fund, with what happened to each (IDs 0-9999)
   - SEC EDGAR 10-K filings from 6 large insurers (IDs 10000+)
@@ -625,6 +625,7 @@ Tests use `TestClient` (not `httpx.AsyncClient`) to ensure FastAPI lifespan even
 - Insured value, deductible and claim history are read with patterns, so an unusual wording can be missed. On 26 short texts written before the patterns were extended, 12 of 22 stated facts were found (5 before) and none was read wrongly (2 before).
 - Small insureds with repeated claims still score LOW, because few such policies in the fund went on to claim.
 - Similar cases are matched on wording, so their insured values can be far from the submission's.
+- A submission with no deductible or claim history mostly matches 10-K filings instead of past policies, even if it states an insured value.
 
 ---
 
