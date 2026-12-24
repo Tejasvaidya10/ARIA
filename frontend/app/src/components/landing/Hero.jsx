@@ -18,7 +18,7 @@ export default function Hero() {
           </h1>
 
           <p className="text-lg text-white/50 leading-relaxed max-w-xl mb-10 fade-up fade-up-delay-2">
-            ARIA transforms insurance underwriting with AI. Upload a document, extract risk entities, predict claim probability, and generate explainable underwriter narratives — in seconds, not hours.
+            ARIA drafts the first review of an insurance submission. It reads the PDF, predicts the chance of a claim, finds similar past policies and writes a narrative for an underwriter to check.
           </p>
 
           <div className="flex items-center gap-4 fade-up fade-up-delay-3">
