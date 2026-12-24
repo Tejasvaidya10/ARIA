@@ -81,6 +81,8 @@ export async function runPipeline(file, onStageChange) {
     similar_cases: synthesis.similar_cases,
     confidence_score: synthesis.confidence_score,
     processing_time_ms: synthesis.processing_time_ms,
+    degraded: synthesis.degraded,
+    degraded_reasons: synthesis.degraded_reasons,
     entities: extraction.entity_summary,
     pipeline_trace: {
       ingestion_ms: extraction.processing_time_ms,

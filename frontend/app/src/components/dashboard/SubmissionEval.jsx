@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { missingParts } from '@/lib/partial'
 
 // Valid SHAP display names from services/prediction/core/constants.py
 const VALID_FEATURE_NAMES = new Set([
@@ -48,13 +49,17 @@ function runChecks(data) {
 
   // 3. Narrative Present
   const narrative = data.underwriter_narrative || ''
+  const missing = missingParts(data)
+  const isSummary = missing.narrativeUnavailable || missing.narrativeRejected
   checks.push({
     name: 'Narrative Generated',
     description: 'Underwriter narrative was produced',
-    passed: narrative.length > 50,
-    detail: narrative.length > 0
-      ? `${narrative.length} characters`
-      : 'Empty narrative',
+    passed: narrative.length > 50 && !isSummary,
+    detail: isSummary
+      ? 'Standard summary used instead'
+      : narrative.length > 0
+        ? `${narrative.length} characters`
+        : 'Empty narrative',
   })
 
   // 4. Narrative References Tier

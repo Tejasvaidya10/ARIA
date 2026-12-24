@@ -52,7 +52,7 @@ export default function KpiCards({ data }) {
         <p className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider mb-3">Predicted Claim</p>
         <p className="text-3xl font-bold text-ink-900">
           <span className="text-lg text-ink-400">$</span>
-          {data.predicted_claim_amount.toLocaleString()}
+          {Math.round(data.predicted_claim_amount).toLocaleString()}
         </p>
         <p className="text-[11px] text-ink-400 mt-2">Typical cost if there is a claim</p>
       </div>

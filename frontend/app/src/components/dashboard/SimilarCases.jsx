@@ -1,4 +1,4 @@
-export default function SimilarCases({ cases }) {
+export default function SimilarCases({ cases, unavailable = false }) {
   return (
     <div className="card p-5 flex flex-col">
       <div className="flex items-center justify-between mb-1 shrink-0">
@@ -8,6 +8,11 @@ export default function SimilarCases({ cases }) {
       <p className="text-[11px] text-ink-400 mb-4 shrink-0">FAISS nearest-neighbor retrieval</p>
 
       <div className="space-y-2.5 overflow-y-auto max-h-[450px] pr-1">
+        {cases.length === 0 && (
+          <p className="text-sm text-ink-500">
+            {unavailable ? "Past cases couldn't be retrieved for this submission." : 'No similar cases were found.'}
+          </p>
+        )}
         {cases.map((c) => {
           const isEdgar = c.policy_id.startsWith('EDGAR-')
           const simPct = Math.round(c.similarity_score * 100)

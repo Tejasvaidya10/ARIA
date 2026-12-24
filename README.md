@@ -155,12 +155,14 @@ A fresh clone has no historical cases, because the index is built from data that
 |---|---|---|---|---|---|---|
 | LLM down | 0% | **100%**, marked degraded | 1.8 s | 0.4 s | 59 s | 44 s |
 | LLM slow | 0% | **100%**, marked degraded | 30.7 s | 44.5 s | 68 s | 93 s |
-| Malformed LLM output | 1% | **100%**, marked degraded | 2.1 s | 2.1 s | 52 s | 53 s |
+| Malformed retriever output | 1% | **100%**, marked degraded | 2.1 s | 2.1 s | 52 s | 53 s |
 | Retriever killed | 100%, but no cases and no warning | **100%**, marked degraded | 6.9 s | 3.1 s | none | 52 s |
 | Risk model errors | 100%, but 96% with a made-up score | 1%, the rest a clear 503 | 5.9 s | 0.6 s | none | 53 s |
 | Token use spikes | 100% | 100% | 2.5 s | 2.4 s | none | 53 s (cost) |
 
-The risk model row is deliberate: an error is safer than a score nobody computed. After each repair, complete answers came back within 6 seconds, except for the slow LLM (15 s) and the retriever (43 s, most of it loading its embedding model).
+The risk model row is deliberate: an error is safer than a score nobody computed. After each repair, complete answers came back within 6 seconds, except for the slow LLM (15 s) and the retriever (43 s).
+
+The "after" columns are from v1.0.0. A [rerun with the property risk model](reliability/results/drill-on-property-model.json) at `b507f6b` fired the same alerts, each within about 5 seconds of the times above. The retriever recovered in 6 seconds that time, so expect anything from 6 to 43.
 
 A hanging LLM is still the worst case. Local models need a long time budget (45 seconds, up from 30), so requests wait it out until the circuit breaker opens, and the alert comes later than it did on the old code. With a hosted model, lower `LLM_REQUEST_BUDGET`.
 
