@@ -3,6 +3,23 @@ const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost'
 const INGESTION_URL = `${API_BASE}:8000`
 const LLM_URL = `${API_BASE}:8003`
 
+// The hosted demo has no services, and asking for localhost there makes the
+// browser prompt visitors for access to their network.
+const CAN_HAVE_SERVICES =
+  Boolean(import.meta.env.VITE_API_BASE) || ['localhost', '127.0.0.1'].includes(window.location.hostname)
+
+export async function servicesAnswer() {
+  if (!CAN_HAVE_SERVICES) return false
+  try {
+    const replies = await Promise.all(
+      [INGESTION_URL, LLM_URL].map((url) => fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) })),
+    )
+    return replies.every((res) => res.ok)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Upload a PDF to the ingestion service and get extracted entities.
  * POST /extract (multipart/form-data)

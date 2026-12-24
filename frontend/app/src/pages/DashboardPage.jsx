@@ -61,6 +61,7 @@ export default function DashboardPage() {
       view={view}
       onViewChange={handleViewChange}
       headerRight={headerRight}
+      showingDemo={view === 'analysis' && !liveData}
     >
       {view === 'upload' ? (
         <UploadView

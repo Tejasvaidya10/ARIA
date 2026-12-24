@@ -8,7 +8,7 @@ const PIPELINE_SERVICES = [
   { name: 'LLM', port: ':8003' },
 ]
 
-export default function Sidebar({ view, onViewChange }) {
+export default function Sidebar({ view, onViewChange, mode }) {
   const location = useLocation()
   const navigate = useNavigate()
   const isEval = location.pathname === '/eval'
@@ -75,7 +75,7 @@ export default function Sidebar({ view, onViewChange }) {
       <div className="px-5 py-4 border-t border-white/5">
         <div className="flex items-center justify-between mb-3">
           <p className="text-white/25 text-[10px] font-semibold uppercase tracking-widest">Pipeline</p>
-          <span className="text-[10px] text-white/20 font-mono">Demo Mode</span>
+          <span className="text-[10px] text-white/20 font-mono">{mode}</span>
         </div>
         <div className="space-y-2">
           {PIPELINE_SERVICES.map((svc) => (

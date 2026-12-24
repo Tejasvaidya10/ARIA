@@ -1,9 +1,13 @@
+import { useLiveServices } from '@/hooks/useLiveServices'
 import Sidebar from './Sidebar'
 
-export default function DashboardLayout({ children, title, subtitle, view, onViewChange, headerRight }) {
+export default function DashboardLayout({ children, title, subtitle, view, onViewChange, headerRight, showingDemo = false }) {
+  const live = useLiveServices()
+  const mode = live && !showingDemo ? 'Live' : 'Demo Mode'
+
   return (
     <div className="bg-surface-100 min-h-screen flex">
-      <Sidebar view={view} onViewChange={onViewChange} />
+      <Sidebar view={view} onViewChange={onViewChange} mode={mode} />
       <main className="ml-64 flex-1 min-h-screen">
         <header className="bg-white border-b border-surface-200 px-8 py-4 flex items-center justify-between sticky top-0 z-[5]">
           <div>
@@ -14,7 +18,7 @@ export default function DashboardLayout({ children, title, subtitle, view, onVie
             {headerRight || (
               <div className="flex items-center gap-2 px-3 py-1.5 bg-surface-50 rounded-lg border border-surface-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                <span className="text-xs text-ink-500">Demo Mode</span>
+                <span className="text-xs text-ink-500">{mode}</span>
               </div>
             )}
           </div>
