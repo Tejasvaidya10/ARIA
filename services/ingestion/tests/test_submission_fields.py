@@ -28,6 +28,9 @@ def test_reads_the_sample_submission() -> None:
         ("The warehouse is insured for $1,200,000.", ["$1,200,000"]),
         ("General Liability: $2,000,000\nProperty Type: warehouse", None),
         ("Property damage: $87,000", None),
+        ("TIV: $96,000,000\nM. Jones, broker", ["$96,000,000"]),
+        ("Insured value: $500,000\nK Street school", ["$500,000"]),
+        ("The school is insured for $1.5\nmillion.", ["$1.5\nmillion"]),
     ],
 )
 def test_insured_value(text: str, expected: list[str] | None) -> None:
@@ -41,6 +44,13 @@ def test_insured_value(text: str, expected: list[str] | None) -> None:
         ("Building Deductible (per occurrence): $10,000", ["$10,000"]),
         ("a $2,500 deductible applies", ["$2,500"]),
         ("Premium: $5,000", None),
+        ("Total insured value: $96,000,000\nDeductible: $2,500", ["$2,500"]),
+        ("Contents: $350,000\nDeductible\n$5,000", ["$5,000"]),
+        ("Insured value: $96,000,000   Deductible: $2,500", ["$2,500"]),
+        ("Total insured value: $96,000,000\nDeductible: none", None),
+        ("Total insured value: $96,000,000\nDeductible applies per claim", None),
+        ("The policy carries a $2,500\ndeductible for all perils.", ["$2,500"]),
+        ("a $2,500 deductible\n$96,000,000 limit", ["$2,500"]),
     ],
 )
 def test_deductible(text: str, expected: list[str] | None) -> None:
@@ -57,6 +67,11 @@ def test_deductible(text: str, expected: list[str] | None) -> None:
             "Claims History - last ten years\n2019: hail, $20k\n2021: theft\nBroker: 2020 Group $5",
             "2 claims in 10 years, $20,000 total",
         ),
+        (
+            "Claim history\n3 claims in 5 years\nLargest loss $87,000\nTotal paid $144,500",
+            "3 claims in 5 years, $144,500 total",
+        ),
+        ("Claim history\n3 claims in 5 years, $9,000\ntotal", "3 claims in 5 years, $9,000 total"),
         ("Prior Claims: fire, water damage", None),
         ("Founded in 2015 with revenue of $3,000,000", None),
     ],
