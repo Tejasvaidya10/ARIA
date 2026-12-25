@@ -14,7 +14,13 @@ from services.shared.submission import (
     write_claim_history,
 )
 
-_MONEY = r"\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:million|billion|[mk])\b)?"
+# A line break inside a wrapped sentence. A capital on the next line starts a new
+# label or name, which the amount above it doesn't belong to.
+_WRAP = r"[ \t]*\n[ \t]*(?-i:(?=[a-z]))"
+_MONEY = (
+    r"\$\s?\d[\d,]*(?:\.\d+)?"
+    rf"(?:(?:[ \t]?(?:million|billion|[mk])|{_WRAP}(?:million|billion))\b)?"
+)
 _SCALE = {"k": 1e3, "m": 1e6, "million": 1e6, "billion": 1e9}
 _LINE_START = r"^[^\w\n]*"
 _TO_AMOUNT = rf"\s*(?:\([^)\n]*\))?\s*[:\-]?\s*({_MONEY})"
@@ -45,7 +51,11 @@ _VALUE_PROSE = re.compile(
     re.IGNORECASE,
 )
 _DEDUCTIBLE = re.compile(
-    rf"\bdeductible(?: of| is)?{_TO_AMOUNT}|({_MONEY})\s+deductible\b", re.IGNORECASE
+    rf"\bdeductible(?: of| is)?{_TO_AMOUNT}"
+    # not "$96,000,000  Deductible: $2,500", where the label has its own amount
+    rf"|({_MONEY})(?:[ \t]+|{_WRAP})deductible\b"
+    r"(?!(?: of| is)?[ \t]*(?:\([^)\n]*\))?[ \t]*(?::|-?[ \t]*\$))",
+    re.IGNORECASE,
 )
 
 _HISTORY_HEADING = re.compile(
@@ -84,7 +94,9 @@ _CLAIM_COUNT = re.compile(_COUNT, re.IGNORECASE)
 _COUNT_THEN_YEARS = re.compile(rf"{_COUNT}(?:\s+[a-z]+){{0,2}}?\s+{_YEARS}", re.IGNORECASE)
 _YEARS_THEN_COUNT = re.compile(rf"\b{_YEARS}[^.;:$\d]{{0,60}}?{_COUNT}", re.IGNORECASE)
 _LOSSES_TOTAL = re.compile(
-    rf"({_MONEY})\s+(?:in )?total\b|\btotal(?:l?ing|l?ed)?(?: (?:incurred|paid|cost))?(?: of)?:?\s+({_MONEY})",
+    rf"({_MONEY})(?:[ \t]+|{_WRAP})(?:in )?total\b"
+    r"(?![ \t]*(?:incurred|paid|cost)?(?: of)?:?[ \t]*\$)"
+    rf"|\btotal(?:l?ing|l?ed)?(?: (?:incurred|paid|cost))?(?: of)?:?\s+({_MONEY})",
     re.IGNORECASE,
 )
 # A period we can't turn into years, so assuming five would be a guess
